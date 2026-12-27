@@ -54,13 +54,45 @@
 
   /* ---------- saved progress ---------- */
   const KEY = 'oompah-2';
-  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0, lang: '' });
-  let save = blank();
-  try {
-    const old = JSON.parse(localStorage.getItem(KEY)) || {};
-    for (const k of Object.keys(save)) if (typeof old[k] === typeof save[k] && Array.isArray(old[k]) === Array.isArray(save[k])) save[k] = old[k];
-  } catch (e) { /* private mode, or not ours */ }
-  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } };
+  /* born: when the player last chose "Start over", so that older progress in another tab does not come back. */
+  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0, lang: '', born: 0 });
+  /* Only fields we know, of the right kind. Null when it is no save of ours. */
+  function valid(old) {
+    if (!old || typeof old !== 'object') return null;
+    const s = blank();
+    for (const k of Object.keys(s)) if (typeof old[k] === typeof s[k] && Array.isArray(old[k]) === Array.isArray(s[k])) s[k] = old[k];
+    return s;
+  }
+  function onDisk() { try { return valid(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return null; /* private mode, or not ours */ } }
+  /* The best of two saves, so progress never goes backwards. Sound, colours and language come from a. */
+  function merge(a, b) {
+    if (a.born !== b.born) return a.born > b.born ? a : { ...b, sound: a.sound, lang: a.lang };
+    const most = (x, y) => Array.from({ length: Math.max(x.length, y.length) }, (_, i) => Math.max(x[i] || 0, y[i] || 0)), late = a.day >= b.day ? a : b;
+    return { ...a, reached: Math.max(a.reached, b.reached), stars: most(a.stars, b.stars), gold: most(a.gold, b.gold), marathon: Math.max(a.marathon, b.marathon),
+      day: late.day, streak: a.day === b.day ? Math.max(a.streak, b.streak) : late.streak, dayBest: a.day === b.day ? Math.max(a.dayBest, b.dayBest) : late.dayBest };
+  }
+  let save = onDisk() || blank();
+  /* The game may be open in two tabs. What the other one saved meanwhile is kept. */
+  const store = () => { const other = onDisk(); if (other) save = merge(save, other); try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } };
+
+  /* Progress that comes along in the address, from the same game on another site: #k=... */
+  const pack = () => btoa(JSON.stringify([save.reached, save.stars.map((n) => n || 0).join(''), save.gold.map((n) => (n ? 1 : 0)).join(''), save.day, save.dayBest, save.streak, save.marathon, save.look, save.lang]))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+  const brought = /^#k=([\w-]{10,4000})$/.exec(location.hash);
+  if (brought) {
+    try {
+      const [reached, stars, gold, day, dayBest, streak, marathon, lookNo, lang] = JSON.parse(atob(brought[1].replace(/-/g, '+').replace(/_/g, '/')));
+      const whole = (n, top) => (Number.isInteger(n) && n >= 0 && n <= top ? n : 0), digits = (x, top) => (/^\d{0,2000}$/.test(x) ? [...x].map((c) => Math.min(top, +c)) : []);
+      const had = save.reached;
+      save = merge(save, { ...blank(), born: save.born, reached: whole(reached, 2000), stars: digits(stars, 3), gold: digits(gold, 1), day: whole(day, 99999999), dayBest: whole(dayBest, 99999), streak: whole(streak, 9999), marathon: whole(marathon, 9999) });
+      if (!had) { save.look = whole(lookNo, LOOKS.length - 1); if (X.LANGS.some(([c]) => c === lang)) save.lang = lang; }
+      store();
+    } catch (e) { /* a broken link: the game starts as usual */ }
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* a page around the game may forbid it */ }
+  }
+  /* Safari, and every browser on an iPhone, forgets what a game inside another site's page saved as soon as it is closed. */
+  const forgets = () => !!P.link && self !== top && /Apple/.test(navigator.vendor);
+
   const starSum = (from, to) => save.stars.slice(from, to).reduce((s, n) => s + (n || 0), 0);
   const goldSum = (from, to) => save.gold.slice(from, to).filter(Boolean).length;
 
@@ -112,7 +144,7 @@
   function words() {
     document.documentElement.lang = X.lang();
     $('title').textContent = S.mode === 'daily' ? t('Daily parade') : S.mode === 'marathon' ? t('Marathon {n}', { n: S.run.k }) : t('Level {n}', { n: S.index + 1 });
-    for (const [id, word] of [['dailyBtn', 'Daily'], ['restartBtn', 'Restart'], ['hintBtn', 'Hint']]) $(id).querySelector('.word').textContent = t(word);
+    for (const [id, word] of [['dailyBtn', 'Daily'], ['restartBtn', 'Restart'], ['hintBtn', 'Hint'], ['againBtn', 'Played before?']]) $(id).querySelector('.word').textContent = t(word);
     for (const [id, word] of [['dailyBtn', 'Daily parade'], ['restartBtn', 'Restart'], ['soundBtn', 'Sound'], ['field', 'Puzzle board. Tap an arrow to send it off.'], ['shareText', 'Result to copy']]) $(id).setAttribute('aria-label', t(word));
   }
 
@@ -166,6 +198,7 @@
     $('chain').textContent = daily ? (S.chain > 1 ? t('Chain ×{n}', { n: S.chain }) : '') : gold ? t('Gold trumpet!') : S.goal ? t('Chain {n} / {goal}', { n: S.chain, goal: S.goal }) : S.chain > 1 ? t('Chain {n}', { n: S.chain }) : '';
     $('tally').hidden = !daily && !$('chain').textContent;
     $('tally').classList.toggle('gold', gold);
+    $('againBtn').hidden = !newHere();
     $('dailyBtn').hidden = !level || !dailyOpen();
     $('restartBtn').hidden = S.mode === 'marathon';
     const more = S.hints === 0 && adsHere();
@@ -343,6 +376,8 @@
     if (gold) save.gold[i] = 1;
     save.reached = Math.max(save.reached, n); store(); hud();
     const next = () => start('level', n), won = LOOKS.find((l) => l.stars > had && l.stars <= starSum());
+    /* Once, early enough that little is lost. */
+    if (first && n === 5 && forgets()) return after(() => keepCard(next), 900);
     /* Only the hard levels stop for a card. The rest flow straight on. */
     if (!isHard(i)) return toast(stars, won ? t('New colours: {name}', { name: t(won.name) }) : gold ? t('Gold trumpet') : '', next, won ? 2400 : 1200);
     const lines = [], idea = Object.keys(C.IDEAS).find((k) => C.IDEAS[k] === n + 1);
@@ -406,6 +441,21 @@
     });
   }
 
+  /* ---------- progress that a browser lost ---------- */
+  const newHere = () => S.mode === 'level' && !S.index && !S.flown && !save.reached;
+  /* For players whose levels are gone: they say where they were. Stars are not given away. */
+  function again() {
+    card({ menu: true, title: t('Which level were you on?'), text: t('Pick it and go on from there. Stars and trumpets start again.'), alt: [t(S.over ? 'Back to levels' : 'Keep playing'), S.over ? () => levels() : close] });
+    PLACES.forEach((_, p) => {
+      $('grid').append(Object.assign(document.createElement('h2'), { textContent: placeName(p) }));
+      for (let i = p * 10; i < p * 10 + 10; i++) button($('grid'), String(i + 1), '', () => { save.reached = Math.max(save.reached, i); store(); start('level', i); }, i <= save.reached).setAttribute('aria-label', t('Level {n}', { n: i + 1 }));
+    });
+  }
+  const moveOn = () => { open(P.link + '#k=' + pack(), '_blank'); };
+  function keepCard(then) {
+    card({ title: t('Keep your levels'), text: t('This browser forgets your levels here once it is closed. On our own page they stay, and you go on from the same level.'), go: [t('Go on there'), moveOn], alt: [t('Stay here'), then] });
+  }
+
   /* ---------- the Levels menu ---------- */
   function button(into, text, small, act, off) {
     const b = document.createElement('button'), s = document.createElement('small');
@@ -423,6 +473,7 @@
     const open = (n) => save.reached >= n;
     button($('modes'), t('Daily parade'), dailyOpen() ? (save.day !== today() ? t('New today') : t('Done, streak {n}', { n: save.streak })) : t('After level {n}', { n: DAILY_FROM }), () => start('daily'), !dailyOpen());
     button($('modes'), t('Marathon'), open(MARATHON_FROM) ? (save.marathon ? t('Best {n}', { n: save.marathon }) : t('How far can you go?')) : t('After level {n}', { n: MARATHON_FROM }), marathon, !open(MARATHON_FROM));
+    if (forgets() && save.reached) button($('modes'), t('Keep your levels'), t('Go on there'), () => keepCard(() => levels(go)));
     LOOKS.forEach((l, i) => {
       const off = total < l.stars, b = button($('looks'), off ? '★ ' + l.stars : t(l.name), '', () => { save.look = i; store(); dress(); wake(); levels(go); }, off);
       const [bg] = l.field || FIELDS[0];
@@ -446,10 +497,11 @@
       const b = button(box, name, '', () => { save.lang = X.use(code); store(); words(); hud(); if (!S.flown) tip(introFor(S.mode, S.index)); layout(); wake(); levels(go); $('grid').scrollTop = 1e5; });
       b.lang = code; b.setAttribute('aria-pressed', String(code === X.lang()));
     });
+    if (save.reached < DAILY_FROM) button($('grid'), t('Played before?'), '', again).className = 'again';
     /* Last in the list, where nobody presses it by accident. The big button on the next card is the safe one. */
     if (save.reached) button($('grid'), t('Start over'), '', () => card({
       title: t('Start over?'), text: t('This clears your levels, stars, gold trumpets, daily streak and best Marathon. It cannot be undone.'),
-      go: [t('Keep my progress'), () => levels(go)], alt: [t('Start over'), () => { save = { ...blank(), sound: save.sound, lang: save.lang }; store(); start('level', 0); }],
+      go: [t('Keep my progress'), () => levels(go)], alt: [t('Start over'), () => { save = { ...blank(), sound: save.sound, lang: save.lang, born: Math.max(Date.now(), save.born + 1) }; store(); start('level', 0); }],
     })).className = 'over';
     const now = $('grid').querySelector('.now');
     if (now) $('grid').scrollTop = now.offsetTop + now.offsetHeight / 2 - $('grid').clientHeight / 2;
@@ -660,9 +712,19 @@
   document.addEventListener('visibilitychange', () => {
     setActive(!document.hidden && $('veil').hidden && !S.over);
     if (document.hidden) { settle(); M.hold(); } else M.carryOn();
-    if (!document.hidden) wake();
+    if (!document.hidden) { catchUp(); wake(); }
   });
+  /* Played on in another tab: this one goes along, unless a board is under way here. */
+  function catchUp() {
+    const other = onDisk(), was = save.reached, wiped = other && other.born > save.born;
+    if (!other) return;
+    save = { ...merge(save, other), sound: other.sound, look: other.look, lang: other.lang };
+    if (save.lang) X.use(save.lang);
+    if ($('veil').hidden && !S.over && !S.flown && S.mode === 'level' && (wiped || (S.index === was && save.reached > was))) start('level', save.reached); else { words(); dress(); hud(); }
+  }
+  addEventListener('storage', (e) => { if (e.key === KEY && document.hidden) catchUp(); });
   $('levelsBtn').onclick = () => levels();
+  $('againBtn').onclick = again;
   $('dailyBtn').onclick = () => { settle(); start('daily'); };
   $('restartBtn').onclick = () => { if (!S.over) start(S.mode, S.index); };
   $('hintBtn').onclick = hint;

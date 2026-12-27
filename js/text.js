@@ -131,6 +131,15 @@
     'This clears your levels, stars, gold trumpets, daily streak and best Marathon. It cannot be undone.': ['इससे आपके लेवल, सितारे, सोने की तुरहियाँ, लगातार दिन और सबसे अच्छी मैराथन मिट जाएँगे। इसे वापस नहीं लाया जा सकता।', 'Se borrarán tus niveles, estrellas, trompetas de oro, días seguidos y tu mejor Maratón. No se puede deshacer.', 'Isso apaga seus níveis, estrelas, trompetes de ouro, dias seguidos e sua melhor Maratona. Não dá para desfazer.', 'レベル、スター、金のトランペット、連続日数、マラソンの記録がすべて消えます。元には戻せません。', '這會清除你的關卡、星星、金小號、連續天數和馬拉松最佳紀錄，而且無法復原。'],
     'Keep my progress': ['मेरी प्रगति रखें', 'Conservar mi progreso', 'Manter meu progresso', '記録を残す', '保留進度'],
 
+    /* progress that a browser lost */
+    'Played before?': ['पहले खेल चुके हैं?', '¿Ya jugaste?', 'Já jogou antes?', '前に遊んだ?', '之前玩過？'],
+    'Which level were you on?': ['आप किस लेवल पर थे?', '¿En qué nivel ibas?', 'Em que nível você estava?', 'どのレベルまで進んだ?', '你玩到第幾關？'],
+    'Pick it and go on from there. Stars and trumpets start again.': ['उसे चुनें और वहीं से आगे खेलें। सितारे और तुरहियाँ फिर से जमा होंगी।', 'Elígelo y sigue desde ahí. Las estrellas y trompetas empiezan de cero.', 'Escolha e continue dali. As estrelas e os trompetes recomeçam do zero.', '選んだレベルから続けられます。スターとトランペットは最初からです。', '選好就能從那裡繼續。星星和小號會重新計算。'],
+    'Keep your levels': ['अपने लेवल बचाएँ', 'Guarda tus niveles', 'Guarde seus níveis', 'レベルを残そう', '保留你的關卡'],
+    'This browser forgets your levels here once it is closed. On our own page they stay, and you go on from the same level.': ['यह ब्राउज़र बंद होते ही यहाँ के आपके लेवल भूल जाता है। हमारे अपने पेज पर वे बने रहते हैं, और आप उसी लेवल से आगे खेलेंगे।', 'Este navegador olvida aquí tus niveles al cerrarse. En nuestra página se conservan y sigues desde el mismo nivel.', 'Este navegador esquece seus níveis aqui quando é fechado. Na nossa página eles ficam, e você continua do mesmo nível.', 'このブラウザを閉じると、ここでのレベルは消えてしまいます。公式ページなら残り、同じレベルから続けられます。', '關閉瀏覽器後，這裡的關卡紀錄就會消失。在我們的網頁上會保留，並可從同一關繼續。'],
+    'Go on there': ['वहाँ आगे खेलें', 'Seguir allí', 'Continuar lá', 'そちらで続ける', '到那裡繼續'],
+    'Stay here': ['यहीं रहें', 'Quedarme aquí', 'Ficar aqui', 'ここで続ける', '留在這裡'],
+
     /* places and colours */
     'Village Green': ['गाँव का मैदान', 'Prado del Pueblo', 'Campo da Vila', '村の広場', '村莊綠地'],
     'Market Street': ['बाज़ार वाली गली', 'Calle del Mercado', 'Rua do Mercado', '市場通り', '市集街'],
