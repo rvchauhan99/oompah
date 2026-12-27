@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const C = window.BandCore, M = window.BandMusic, LEVELS = window.BAND_LEVELS, P = window.BandPlatform;
+  const C = window.BandCore, M = window.BandMusic, LEVELS = window.BAND_LEVELS, P = window.BandPlatform, X = window.BandText, t = X.t;
   const $ = (id) => document.getElementById(id);
   const canvas = $('field'), g = canvas.getContext('2d');
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -12,17 +12,16 @@
 
   /* ---------- the tour ---------- */
   const PLACES = ['Village Green', 'Market Street', 'Old Bridge', 'Harbour Front', 'Station Square', 'Orchard Lane', 'Fairground', 'Castle Hill', 'Grand Avenue', 'Festival Stage'];
-  const many = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
-  const placeOf = (i) => Math.floor(i / 10), placeName = (p) => PLACES[p] || 'Encore';
+  const placeOf = (i) => Math.floor(i / 10), placeName = (p) => t(PLACES[p] || 'Encore');
   const DAILY_FROM = 10, MARATHON_FROM = 20; // levels to clear before each opens
   /* What to say on the first board with something new, and how to look forward to it. */
   const TEACH = {
-    pairs: ['Two arrows with the same sign leave together. Both need a clear way out.', 'arrows that leave in pairs'],
-    waits: ['Grey arrows wait. Their number drops as others leave.', 'arrows that wait their turn'],
-    rails: ['Arrows bounce off a rail. Follow the way round the corner.', 'rails that turn arrows'],
-    twos: ['An arrow with two heads can leave either way.', 'arrows with two heads'],
-    gates: ['A gate opens when its number runs out. Every arrow you send counts.', 'gates that open later'],
-    brass: ['The gold arrow is never blocked. It clears everything in its way.', 'the gold arrow'],
+    pairs: ['Two arrows with the same sign leave together. Both need a clear way out.', 'Coming up: arrows that leave in pairs'],
+    waits: ['Grey arrows wait. Their number drops as others leave.', 'Coming up: arrows that wait their turn'],
+    rails: ['Arrows bounce off a rail. Follow the way round the corner.', 'Coming up: rails that turn arrows'],
+    twos: ['An arrow with two heads can leave either way.', 'Coming up: arrows with two heads'],
+    gates: ['A gate opens when its number runs out. Every arrow you send counts.', 'Coming up: gates that open later'],
+    brass: ['The gold arrow is never blocked. It clears everything in its way.', 'Coming up: the gold arrow'],
   };
   const SAY = {
     1: 'Tap an arrow. It leaves the way it points.',
@@ -55,7 +54,7 @@
 
   /* ---------- saved progress ---------- */
   const KEY = 'oompah-2';
-  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0 });
+  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0, lang: '' });
   let save = blank();
   try {
     const old = JSON.parse(localStorage.getItem(KEY)) || {};
@@ -64,6 +63,8 @@
   const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } };
   const starSum = (from, to) => save.stars.slice(from, to).reduce((s, n) => s + (n || 0), 0);
   const goldSum = (from, to) => save.gold.slice(from, to).filter(Boolean).length;
+
+  X.use(save.lang || X.pick(navigator.languages || [navigator.language]));
 
   let paused = false, busy = false, hush = false;
   M.allow(() => save.sound && !paused && !hush);
@@ -78,6 +79,11 @@
   const levelAt = (i) => made[i] || (made[i] = LEVELS[i] ? C.unpack(LEVELS[i]) : C.encore(i + 1));
   const isHard = (i) => C.isHard(i + 1), isFinale = (i) => C.isFinale(i + 1);
 
+  const TRUMPETS = '{n} gold trumpet|{n} gold trumpets';
+  /* Someone who comes through a friend's shared score may play the parade at once, whatever their level. */
+  const asked = /[?&]p=(\d{8})-(\d{1,5})(?!\d)/.exec(location.search);
+  const dare = asked && { day: +asked[1], score: +asked[2] };
+  const dailyOpen = () => !!dare || save.reached >= DAILY_FROM;
   const today = () => C.dailySeed(new Date());
   const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return C.dailySeed(d); };
 
@@ -88,11 +94,11 @@
     if (run) run.next = null; // used up: it must never come round again
     S = {
       mode, index, run, day, level, alive: level.bands.map(() => true), flown: 0, hearts: run ? run.hearts : 3, hints: run ? run.hints : 3,
-      score: 0, chain: 0, best: 0, prevFree: null, tried: new Set(), fx: [], pops: [], glow: -1, over: false,
+      score: 0, chain: 0, best: 0, prevFree: null, tried: new Set(), log: [], fx: [], pops: [], glow: -1, over: false,
       kept: false, toast: false, goal: (mode === 'level' && level.goal) || 0, born: performance.now(), lines: [],
       fresh: mode === 'level' ? Object.keys(C.IDEAS).find((k) => C.IDEAS[k] === index + 1) : '', // new on this board, so it gets an outline
     };
-    $('title').textContent = mode === 'daily' ? 'Daily parade' : mode === 'marathon' ? 'Marathon ' + run.k : 'Level ' + (index + 1);
+    words();
     $('levelsBtn').classList.toggle('hard', mode === 'level' && isHard(index));
     $('levelsBtn').classList.toggle('finale', mode === 'level' && isFinale(index));
     $('veil').hidden = true; $('toast').hidden = true;
@@ -102,11 +108,20 @@
     placeHand(); prepare();
   }
 
-  function introFor(mode, index) {
-    if (mode === 'level') return SAY[index + 1] || (isFinale(index) ? 'Grand finale of ' + placeName(placeOf(index)) + '!' : isHard(index) ? 'Hard level. No rush.' : '');
-    if (mode === 'marathon') return S.run.k === 1 ? 'Three tries for the whole run. How many boards can you clear?' : '';
-    return save.reached < C.IDEAS.waits ? TEACH.waits[0] : 'Everyone gets this parade today. Long chains score more.';
+  /* The words that stay on screen, in the chosen language. */
+  function words() {
+    document.documentElement.lang = X.lang();
+    $('title').textContent = S.mode === 'daily' ? t('Daily parade') : S.mode === 'marathon' ? t('Marathon {n}', { n: S.run.k }) : t('Level {n}', { n: S.index + 1 });
+    for (const [id, word] of [['dailyBtn', 'Daily'], ['restartBtn', 'Restart'], ['hintBtn', 'Hint']]) $(id).querySelector('.word').textContent = t(word);
+    for (const [id, word] of [['dailyBtn', 'Daily parade'], ['restartBtn', 'Restart'], ['soundBtn', 'Sound'], ['field', 'Puzzle board. Tap an arrow to send it off.'], ['shareText', 'Result to copy']]) $(id).setAttribute('aria-label', t(word));
   }
+
+  const introFor = (mode, index) => {
+    if (dare && mode === 'daily' && save.reached < 3) return t(SAY[1]); // straight from a friend's link, never played before
+    if (mode === 'level') return SAY[index + 1] ? t(SAY[index + 1]) : isFinale(index) ? t('Grand finale of {place}!', { place: placeName(placeOf(index)) }) : isHard(index) ? t('Hard level. No rush.') : '';
+    if (mode === 'marathon') return S.run.k === 1 ? t('Three tries for the whole run. How many boards can you clear?') : '';
+    return t(save.reached < C.IDEAS.waits ? TEACH.waits[0] : 'Everyone gets this parade today. Long chains score more.');
+  };
   /* Boards that are not ready-made are worked out while the player looks at the one before. */
   function prepare() {
     const mine = S;
@@ -128,7 +143,7 @@
     clearTimeout(idle); $('hintBtn').classList.remove('nudge');
     idle = setTimeout(() => { if (active && S.hints && !S.over) $('hintBtn').classList.add('nudge'); }, 15000);
   }
-  const tip = (t) => { $('tip').textContent = t; };
+  const tip = (text) => { $('tip').textContent = text; };
   function setActive(on) {
     if (on === active) return;
     active = on; if (on) P.gameplayStart(); else P.gameplayStop();
@@ -145,13 +160,13 @@
 
   function hud() {
     $('hearts').innerHTML = [0, 1, 2].map((i) => HEART.replace('<svg', i < S.hearts ? '<svg' : '<svg class="gone"')).join('');
-    $('hearts').setAttribute('aria-label', S.hearts + ' tries left');
+    $('hearts').setAttribute('aria-label', t('{n} try left|{n} tries left', { n: S.hearts }));
     const daily = S.mode === 'daily', level = S.mode === 'level', gold = S.goal > 0 && S.best >= S.goal;
     $('score').hidden = !daily; $('score').textContent = S.score;
-    $('chain').textContent = daily ? (S.chain > 1 ? 'Chain ×' + S.chain : '') : gold ? 'Gold trumpet!' : S.goal ? 'Chain ' + S.chain + ' / ' + S.goal : S.chain > 1 ? 'Chain ' + S.chain : '';
+    $('chain').textContent = daily ? (S.chain > 1 ? t('Chain ×{n}', { n: S.chain }) : '') : gold ? t('Gold trumpet!') : S.goal ? t('Chain {n} / {goal}', { n: S.chain, goal: S.goal }) : S.chain > 1 ? t('Chain {n}', { n: S.chain }) : '';
     $('tally').hidden = !daily && !$('chain').textContent;
     $('tally').classList.toggle('gold', gold);
-    $('dailyBtn').hidden = !level || save.reached < DAILY_FROM;
+    $('dailyBtn').hidden = !level || !dailyOpen();
     $('restartBtn').hidden = S.mode === 'marathon';
     const more = S.hints === 0 && adsHere();
     $('hints').textContent = more ? '+1' : S.hints;
@@ -160,7 +175,7 @@
     $('soundBtn').setAttribute('aria-pressed', String(save.sound));
   }
 
-  const gateTip = (k) => tip('This gate opens after ' + (S.level.gates[k][2] - S.flown) + ' more.');
+  const gateTip = (k) => tip(t('This gate opens after {n} more.', { n: S.level.gates[k][2] - S.flown }));
   function knock(k) {
     if (S.over) return;
     S.fx.push({ type: 'knock', g: k, t: 0 }); gateTip(k); M.knock(true);
@@ -174,7 +189,7 @@
     if (r.ok) return fly(r.group, r.end);
     if (r.why === 'wait') {
       S.fx.push({ type: 'shake', i: r.at, t: 0 });
-      tip('Still waiting. Send ' + (bands[r.at].l - S.flown) + ' more first.');
+      tip(t('Still waiting. Send {n} more first.', { n: bands[r.at].l - S.flown }));
       M.knock(true);
       return wake();
     }
@@ -192,7 +207,7 @@
     /* The same mistake on an unchanged board never costs twice. */
     const id = r.at + ':' + S.flown;
     if (!S.tried.has(id)) {
-      S.tried.add(id); S.hearts--;
+      S.tried.add(id); S.hearts--; S.log.push('🟥');
       if (S.hearts === 0) { S.over = true; after(lose, 750); }
     }
     hud(); wake();
@@ -202,7 +217,7 @@
     const { bands, gates } = S.level, before = C.freeSet(S.level, S.alive, S.flown), was = S.flown;
     const hadGold = S.goal > 0 && S.best >= S.goal;
     S.chain = C.follows(S.level, group, S.prevFree) ? S.chain + 1 : 1;
-    S.best = Math.max(S.best, S.chain);
+    S.best = Math.max(S.best, S.chain); S.log.push(S.chain > 1 ? '🟩' : '🟨');
     S.prevFree = before;
     const pts = 10 * Math.min(S.chain, 10) * group.length;
     S.score += pts;
@@ -217,9 +232,9 @@
     gates.forEach(([, , n], k) => { if (n > was && n <= S.flown) { S.fx.push({ type: 'open', g: k, t: 0 }); note(pitch(2) / 2, 0.1, 0.25); note(pitch(4) / 2, 0.18, 0.3); } });
     const h = bands[group[0]].c.slice(-1)[0], gold = S.goal > 0 && !hadGold && S.best >= S.goal;
     const done = S.alive.every((a) => !a);
-    if (gold) { if (!done) S.pops.push({ x: h[0], y: h[1], t: -0.35, text: 'Gold trumpet!', big: true }); [5, 7, 9].forEach((n, i) => note(pitch(n), 0.1 + i * 0.08, 0.35)); }
+    if (gold) { if (!done) S.pops.push({ x: h[0], y: h[1], t: -0.35, text: t('Gold trumpet!'), big: true }); [5, 7, 9].forEach((n, i) => note(pitch(n), 0.1 + i * 0.08, 0.35)); }
     else if (S.mode === 'daily') S.pops.push({ x: h[0], y: h[1], t: 0, text: '+' + pts, big: S.chain > 2 });
-    else if (S.chain > 1) S.pops.push({ x: h[0], y: h[1], t: 0, text: 'Chain ' + S.chain, big: S.chain > 3 });
+    else if (S.chain > 1) S.pops.push({ x: h[0], y: h[1], t: 0, text: t('Chain {n}', { n: S.chain }), big: S.chain > 3 });
     $('hand').hidden = true;
     if (group.includes(S.glow)) S.glow = -1;
     M.leave(group.map((j) => bands[j].k), S.chain, facing(lineOf(group[0], end[group[0]] || 0).out));
@@ -256,7 +271,7 @@
   function offer(title, text, no, earned, missed) {
     card({
       title, text,
-      go: ['Watch ad', async () => {
+      go: [t('Watch ad'), async () => {
         const mine = S, won = await ad(P.rewardAd);
         if (S !== mine) return;
         if (won) earned(); else missed();
@@ -274,9 +289,9 @@
     if (best === S.glow) { S.fx.push({ type: 'swell', i: best, t: 0 }); return wake(); } // nothing new to show, so it costs nothing
     if (!S.hints) {
       if (adsHere()) {
-        offer('Need another hint?', 'Watch a short ad to get 1 more hint, or keep playing without it.', ['No thanks', close],
+        offer(t('Need another hint?'), t('Watch a short ad to get 1 more hint, or keep playing without it.'), [t('No thanks'), close],
           () => { S.hints++; close(); hint(); },
-          () => card({ title: 'No extra hint this time', text: 'The ad was not available or was closed early.', go: ['Keep playing', close] }));
+          () => card({ title: t('No extra hint this time'), text: t('The ad was not available or was closed early.'), go: [t('Keep playing'), close] }));
       }
       return;
     }
@@ -329,19 +344,19 @@
     save.reached = Math.max(save.reached, n); store(); hud();
     const next = () => start('level', n), won = LOOKS.find((l) => l.stars > had && l.stars <= starSum());
     /* Only the hard levels stop for a card. The rest flow straight on. */
-    if (!isHard(i)) return toast(stars, won ? 'New colours: ' + won.name : gold ? 'Gold trumpet' : '', next, won ? 2400 : 1200);
+    if (!isHard(i)) return toast(stars, won ? t('New colours: {name}', { name: t(won.name) }) : gold ? t('Gold trumpet') : '', next, won ? 2400 : 1200);
     const lines = [], idea = Object.keys(C.IDEAS).find((k) => C.IDEAS[k] === n + 1);
     const golds = goldSum(p * 10, n);
-    if (isFinale(i)) lines.push(starSum(p * 10, n) + ' of 30 stars' + (golds ? ', ' + many(golds, 'gold trumpet') : ''));
-    else lines.push('Longest chain ' + S.best + (gold ? '. Gold trumpet won!' : S.goal ? '. Reach ' + S.goal + ' for the gold trumpet.' : ''));
-    if (first && n === DAILY_FROM) lines.push('Unlocked: a new daily parade every day');
-    if (first && n === MARATHON_FROM) lines.push('Unlocked: Marathon, in the Levels menu');
-    if (won) lines.push('New colours: ' + won.name);
-    if (idea) lines.push('Coming up: ' + TEACH[idea][1]);
-    else if (isFinale(i)) lines.push(n < C.TOUR ? 'Next stop: ' + placeName(p + 1) : 'From here on, new boards without end.');
+    if (isFinale(i)) lines.push(t('{n} of 30 stars', { n: starSum(p * 10, n) }) + (golds ? ', ' + t(TRUMPETS, { n: golds }) : ''));
+    else lines.push(t(gold ? 'Longest chain {n}. Gold trumpet won!' : S.goal ? 'Longest chain {n}. Reach {goal} for the gold trumpet.' : 'Longest chain {n}', { n: S.best, goal: S.goal }));
+    if (first && n === DAILY_FROM) lines.push(t('Unlocked: a new daily parade every day'));
+    if (first && n === MARATHON_FROM) lines.push(t('Unlocked: Marathon, in the Levels menu'));
+    if (won) lines.push(t('New colours: {name}', { name: t(won.name) }));
+    if (idea) lines.push(t(TEACH[idea][1]));
+    else if (isFinale(i)) lines.push(n < C.TOUR ? t('Next stop: {place}', { place: placeName(p + 1) }) : t('From here on, new boards without end.'));
     card({
-      stars, title: n === C.TOUR ? 'You finished the tour!' : isFinale(i) ? placeName(p) + ' cleared!' : 'Hard level clear!', text: lines.slice(-3).join('\n'),
-      go: ['Next level', () => thenNext(next)], alt: ['Play again', () => start('level', i)],
+      stars, title: n === C.TOUR ? t('You finished the tour!') : isFinale(i) ? t('{place} cleared!', { place: placeName(p) }) : t('Hard level clear!'), text: lines.slice(-3).join('\n'),
+      go: [t('Next level'), () => thenNext(next)], alt: [t('Play again'), () => start('level', i)],
     });
   }
 
@@ -350,12 +365,12 @@
       save.streak = save.day === yesterday() ? save.streak + 1 : 1;
       save.day = S.day; save.dayBest = 0;
     }
-    const better = S.score > save.dayBest;
+    const better = S.score > save.dayBest, rival = dare && dare.day === S.day ? dare.score : 0;
     save.dayBest = Math.max(save.dayBest, S.score); store(); hud();
     card({
-      stars, title: better ? 'Daily parade done!' : 'Clear again!',
-      text: S.score + ' points, longest chain ' + S.best + '\nToday’s best ' + save.dayBest + ', day streak ' + save.streak,
-      go: ['Share my score', share], alt: ['Back to levels', () => start('level', save.reached)],
+      stars, title: t(rival && S.score > rival ? 'You beat your friend!' : better ? 'Daily parade done!' : 'Clear again!'),
+      text: t('{n} points, longest chain {chain}', { n: S.score, chain: S.best }) + '\n' + (rival > S.score ? t('Your friend is still ahead: {n}', { n: rival }) : t('Today’s best {n}, day streak {streak}', { n: save.dayBest, streak: save.streak })),
+      go: [t('Share my score'), share], alt: [t('Back to levels'), () => start('level', save.reached)],
     });
   }
 
@@ -365,13 +380,13 @@
     const { run } = S, bonus = run.k % 5 === 0;
     save.marathon = Math.max(save.marathon, run.k); store();
     const next = { ...run, k: run.k + 1, hearts: Math.min(3, S.hearts + bonus), hints: Math.min(3, S.hints + bonus) };
-    toast(null, many(run.k, 'board') + (bonus ? (S.hearts < 3 ? ' and a try back!' : ' and counting!') : ''), () => start('marathon', 0, next));
+    toast(null, t(!bonus ? '{n} board|{n} boards' : S.hearts < 3 ? '{n} boards and a try back!' : '{n} boards and counting!', { n: run.k }), () => start('marathon', 0, next));
   }
   function marathonOver() {
     const n = S.run.k - 1;
     card({
-      title: n && n >= save.marathon ? 'Your best run yet!' : 'End of the run', text: 'Boards cleared: ' + n + '\nYour best: ' + save.marathon,
-      go: ['Run again', () => thenNext(marathon)], alt: ['Back to levels', () => start('level', save.reached)],
+      title: t(n && n >= save.marathon ? 'Your best run yet!' : 'End of the run'), text: t('Boards cleared: {n}', { n }) + '\n' + t('Your best: {n}', { n: save.marathon }),
+      go: [t('Run again'), () => thenNext(marathon)], alt: [t('Back to levels'), () => start('level', save.reached)],
     });
   }
 
@@ -381,13 +396,13 @@
     [4, 2, 0].forEach((n, i) => note(pitch(n) / 2, i * 0.12, 0.3));
     if (S.mode === 'marathon') {
       if (S.run.helped || !adsHere()) return marathonOver();
-      return offer('Out of tries', 'Watch a short ad to get 1 more try, once in a run, or end the run here.', ['End the run', marathonOver],
+      return offer(t('Out of tries'), t('Watch a short ad to get 1 more try, once in a run, or end the run here.'), [t('End the run'), marathonOver],
         () => { S.run.helped = true; S.hearts = 1; S.over = false; S.tried.clear(); close(); hud(); stir(); }, marathonOver);
     }
     card({
-      title: 'Out of tries', text: many(left, 'arrow') + ' left.' + ' Carry on from here for one star, or start fresh for three.',
-      go: ['Keep going', () => { S.hearts = 3; S.hints = Math.max(1, S.hints); S.over = false; S.kept = true; S.tried.clear(); close(); hud(); stir(); }],
-      alt: ['Start again', () => start(S.mode, S.index)],
+      title: t('Out of tries'), text: t('{n} arrow left. Carry on from here for one star, or start fresh for three.|{n} arrows left. Carry on from here for one star, or start fresh for three.', { n: left }),
+      go: [t('Keep going'), () => { S.hearts = 3; S.hints = Math.max(1, S.hints); S.over = false; S.kept = true; S.tried.clear(); close(); hud(); stir(); }],
+      alt: [t('Start again'), () => start(S.mode, S.index)],
     });
   }
 
@@ -402,33 +417,39 @@
     if (S.due) { settle(); if (!$('veil').hidden) return; } // a result with a card of its own comes first
     const total = starSum(), go = next || S.toast || (() => start('level', save.reached));
     card({
-      menu: true, title: 'Levels', text: many(total, 'star') + ', ' + many(goldSum(), 'gold trumpet'),
-      alt: S.over ? null : ['Keep playing', close], go: S.over ? ['Continue', go] : null,
+      menu: true, title: t('Levels'), text: t('{n} star|{n} stars', { n: total }) + ', ' + t(TRUMPETS, { n: goldSum() }),
+      alt: S.over ? null : [t('Keep playing'), close], go: S.over ? [t('Continue'), go] : null,
     });
     const open = (n) => save.reached >= n;
-    button($('modes'), 'Daily parade', open(DAILY_FROM) ? (save.day !== today() ? 'New today' : 'Done, streak ' + save.streak) : 'After level ' + DAILY_FROM, () => start('daily'), !open(DAILY_FROM));
-    button($('modes'), 'Marathon', open(MARATHON_FROM) ? (save.marathon ? 'Best ' + save.marathon : 'How far can you go?') : 'After level ' + MARATHON_FROM, marathon, !open(MARATHON_FROM));
+    button($('modes'), t('Daily parade'), dailyOpen() ? (save.day !== today() ? t('New today') : t('Done, streak {n}', { n: save.streak })) : t('After level {n}', { n: DAILY_FROM }), () => start('daily'), !dailyOpen());
+    button($('modes'), t('Marathon'), open(MARATHON_FROM) ? (save.marathon ? t('Best {n}', { n: save.marathon }) : t('How far can you go?')) : t('After level {n}', { n: MARATHON_FROM }), marathon, !open(MARATHON_FROM));
     LOOKS.forEach((l, i) => {
-      const off = total < l.stars, b = button($('looks'), off ? '★ ' + l.stars : l.name, '', () => { save.look = i; store(); dress(); wake(); levels(go); }, off);
+      const off = total < l.stars, b = button($('looks'), off ? '★ ' + l.stars : t(l.name), '', () => { save.look = i; store(); dress(); wake(); levels(go); }, off);
       const [bg] = l.field || FIELDS[0];
       b.style.cssText = 'background:' + bg + ';color:' + l.ink; b.setAttribute('aria-pressed', String(i === save.look));
-      b.setAttribute('aria-label', l.name + ' colours' + (off ? ', needs ' + l.stars + ' stars, you have ' + total : ''));
+      b.setAttribute('aria-label', t(off ? '{name} colours, needs {n} stars, you have {have}' : '{name} colours', { name: t(l.name), n: l.stars, have: total }));
     });
     const here = S.mode === 'level' ? S.index : save.reached;
     for (let p = 0; p < Math.max(PLACES.length, placeOf(save.reached) + 1); p++) {
       const from = p * 10, h = document.createElement('h2'), n = document.createElement('small'), there = from <= save.reached;
-      n.textContent = there ? '★ ' + starSum(from, from + 10) + ' of 30' : 'Levels ' + (from + 1) + ' to ' + (from + 10);
+      n.textContent = there ? '★ ' + t('{n} of 30', { n: starSum(from, from + 10) }) : t('Levels {a} to {b}', { a: from + 1, b: from + 10 });
       h.append(placeName(p), n); h.classList.toggle('far', !there); $('grid').append(h);
       for (let i = from; there && i < from + 10; i++) {
         const stars = save.stars[i] || 0, b = button($('grid'), String(i + 1), '★'.repeat(stars), () => start('level', i), i > save.reached);
-        b.setAttribute('aria-label', 'Level ' + (i + 1) + (b.disabled ? ', locked' : ', ' + stars + ' stars' + (save.gold[i] ? ', gold trumpet' : '')));
+        b.setAttribute('aria-label', b.disabled ? t('Level {n}, locked', { n: i + 1 }) : t('Level {n}, {s} stars', { n: i + 1, s: stars }) + (save.gold[i] ? ', ' + t('Gold trumpet') : ''));
         b.className = (i === here ? 'now ' : '') + (save.gold[i] ? 'gold' : '');
       }
     }
+    const head = document.createElement('h2'); head.textContent = '🌐 ' + t('Language'); $('grid').append(head);
+    const box = Object.assign(document.createElement('div'), { id: 'langs' }); $('grid').append(box);
+    X.LANGS.forEach(([code, name]) => {
+      const b = button(box, name, '', () => { save.lang = X.use(code); store(); words(); hud(); if (!S.flown) tip(introFor(S.mode, S.index)); layout(); wake(); levels(go); $('grid').scrollTop = 1e5; });
+      b.lang = code; b.setAttribute('aria-pressed', String(code === X.lang()));
+    });
     /* Last in the list, where nobody presses it by accident. The big button on the next card is the safe one. */
-    if (save.reached) button($('grid'), 'Start over', '', () => card({
-      title: 'Start over?', text: 'This clears your levels, stars, gold trumpets, daily streak and best Marathon. It cannot be undone.',
-      go: ['Keep my progress', () => levels(go)], alt: ['Start over', () => { save = { ...blank(), sound: save.sound }; store(); start('level', 0); }],
+    if (save.reached) button($('grid'), t('Start over'), '', () => card({
+      title: t('Start over?'), text: t('This clears your levels, stars, gold trumpets, daily streak and best Marathon. It cannot be undone.'),
+      go: [t('Keep my progress'), () => levels(go)], alt: [t('Start over'), () => { save = { ...blank(), sound: save.sound, lang: save.lang }; store(); start('level', 0); }],
     })).className = 'over';
     const now = $('grid').querySelector('.now');
     if (now) $('grid').scrollTop = now.offsetTop + now.offsetHeight / 2 - $('grid').clientHeight / 2;
@@ -436,18 +457,21 @@
 
   async function share() {
     const d = String(S.day), when = new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6));
-    const text = 'Oompah, ' + when.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + '\n' +
-      '★'.repeat(S.stars) + '☆'.repeat(3 - S.stars) + '  ' + S.score + ' points, chain ×' + S.best + '\nCan you beat it?';
+    /* A square for every move, eight to a row: green goes on with a chain, yellow starts one, red was blocked. It shows how the board went without giving it away. */
+    const rows = S.log.join('').match(/(?:🟩|🟨|🟥){1,8}/gu) || [];
+    const text = 'Oompah, ' + when.toLocaleDateString(X.lang(), { day: 'numeric', month: 'short' }) + '\n' +
+      '★'.repeat(S.stars) + '☆'.repeat(3 - S.stars) + '  ' + t('{n} points, chain ×{chain}', { n: S.score, chain: S.best }) + '\n' + rows.join('\n') + '\n' +
+      t('Can you beat it?') + (P.link ? '\n' + P.link + '?p=' + d + '-' + S.score : '');
     try {
       if (P.shareSheet && navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ text }); return; }
       await navigator.clipboard.writeText(text);
-      $('primary').textContent = 'Copied';
+      $('primary').textContent = t('Copied');
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       /* A page around the game can block both. Then copy the old way, or leave the text there to copy by hand. */
       const box = $('shareText');
       box.value = text; box.hidden = false; box.select(); box.setSelectionRange(0, text.length);
-      if (document.execCommand('copy')) { box.hidden = true; $('primary').textContent = 'Copied'; }
+      if (document.execCommand('copy')) { box.hidden = true; $('primary').textContent = t('Copied'); }
     }
   }
 
@@ -646,6 +670,14 @@
 
   if (location.hash === '#debug') window.BandDebug = { get state() { return S; }, get view() { return view; }, get look() { return look; }, px, go: (i) => start('level', i), marathon };
   start('level', save.reached);
+  if (dare) {
+    card({
+      title: t('Can you beat {n} points?', { n: dare.score }),
+      text: t(dare.day === today() ? 'A friend scored that in today’s parade. You get exactly the same arrows.' : 'That parade is over, but today’s is waiting for you.'),
+      go: [t('Play the parade'), () => start('daily')], alt: [save.reached < 3 ? t('Learn with easy levels first') : t('Back to levels'), close],
+    });
+    try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* a page around the game may forbid it */ }
+  }
   $('loading').remove();
   P.init({ pause, resume, mute });
 })();
