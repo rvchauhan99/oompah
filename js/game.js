@@ -2,7 +2,8 @@
   'use strict';
   const C = window.BandCore, M = window.BandMusic, LEVELS = window.BAND_LEVELS, P = window.BandPlatform, X = window.BandText, t = X.t;
   const $ = (id) => document.getElementById(id);
-  const canvas = $('field'), g = canvas.getContext('2d');
+  const canvas = $('field'), screen2d = canvas.getContext('2d');
+  let g = screen2d; // where the drawing goes: the screen, or for a moment a sheet of its own
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* Partners carry the same sign: a note, a heart or a diamond. Drawn as shapes, because each phone's font shows such characters its own way. */
   const SIGNS = ['M-.32.3a.45.36 0 1 0 .45.36V-.3C.5-.2.6.05.42.4.95 0 .8-.45.45-.68.3-.78.2-.85.13-1H-.09V.36A.5.5 0 0 0-.32.3z',
@@ -38,16 +39,16 @@
     ['#eef5e2', '#c6d5ac'], ['#f9eef0', '#e0c5ca'], ['#eff1f4', '#c6ccd5'], ['#f7f4e4', '#d8d2b0'], ['#ecedfa', '#c4c7e4']];
   const LOOKS = [
     { name: 'Daylight', stars: 0, star: '#8a5800', ink: '#12324a', soft: '#46657a', paper: '#ffffff', pink: '#d61f58', line: 'rgba(18,50,74,.16)',
-      band: ['#d9534a', '#bf730c', '#3a945d', '#3f74d1', '#8a5cc7', '#23909b'], pale: ['#f3c3bf', '#f0d3a6', '#bcdcc8', '#c0d2f1', '#d9c9ee', '#b8dce0'],
-      wait: '#a9b4bf', waitPale: '#dde3e8', post: '#5f7889', gold: '#a56a00', goldPale: '#ffd23f' },
+      band: ['#d63a31', '#c46f04', '#1f8f4b', '#2563d4', '#7a40c8', '#0b8792'], pale: ['#f28a81', '#f5b45c', '#74cf97', '#84adf3', '#b795ea', '#62cbd3'],
+      wait: '#7d8a97', waitPale: '#d9dfe5', post: '#5f7889', gold: '#a56a00', goldPale: '#ffd23f' },
     { name: 'Evening', stars: 40, star: '#ffc94d', field: ['#17232e', '#3b4d5e'], ink: '#e9f1f7', soft: '#a9bccb', paper: '#263746', pink: '#ff6b93', line: 'rgba(0,0,0,.35)',
-      band: ['#ff8f86', '#ffb75e', '#7fd69b', '#8ab6ff', '#c5a8ff', '#66d3dd'], pale: ['#61403f', '#5f4a2d', '#305745', '#334d75', '#4f4373', '#285962'],
+      band: ['#ff8f86', '#ffb75e', '#7fd69b', '#8ab6ff', '#c5a8ff', '#66d3dd'], pale: ['#81504d', '#7f6037', '#407056', '#446291', '#67578f', '#34717b'],
       wait: '#7c8fa1', waitPale: '#33444f', post: '#9fb4c4', gold: '#fff0b8', goldPale: '#c7900c' },
     { name: 'Ink', stars: 100, star: '#8a5800', field: ['#faf8f3', '#d6d1c4'], ink: '#23272b', soft: '#5d646b', paper: '#ffffff', pink: '#b3123f', line: 'rgba(35,39,43,.18)',
       band: ['#23272b', '#4a4038', '#2f4459', '#3d4b3f', '#4b3f55', '#2d4d50'], pale: ['#d3d5d7', '#dcd5cc', '#cfd8e1', '#d2dbd2', '#dad3df', '#cddbdc'],
-      wait: '#a5a9ad', waitPale: '#e8e8e6', post: '#777f86', gold: '#8a5a00', goldPale: '#f3c23c' },
+      wait: '#8b9095', waitPale: '#e3e3e1', post: '#6d757c', gold: '#8a5a00', goldPale: '#f3c23c' },
     { name: 'Plum', stars: 200, star: '#ffc94d', field: ['#301e38', '#5a4463'], ink: '#fbeefc', soft: '#d3bcd9', paper: '#46304f', pink: '#ff7aa8', line: 'rgba(0,0,0,.35)',
-      band: ['#ff9e8a', '#ffcf70', '#9ce3a8', '#93c6ff', '#d8b0ff', '#7fe0dc'], pale: ['#74444c', '#705839', '#42664f', '#43598a', '#644b84', '#3c6a70'],
+      band: ['#ff9e8a', '#ffcf70', '#9ce3a8', '#93c6ff', '#d8b0ff', '#7fe0dc'], pale: ['#8a5256', '#876b42', '#507a5d', '#506a9d', '#775b98', '#477d81'],
       wait: '#9583a0', waitPale: '#4a3a54', post: '#bda6c6', gold: '#fff2c4', goldPale: '#cf9210' },
   ];
   let look = LOOKS[0], field = FIELDS[0];
@@ -55,7 +56,7 @@
   /* ---------- saved progress ---------- */
   const KEY = 'oompah-2';
   /* born: when the player last chose "Start over", so that older progress in another tab does not come back. */
-  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0, lang: '', born: 0 });
+  const blank = () => ({ reached: 0, stars: [], gold: [], sound: true, music: true, day: 0, dayBest: 0, streak: 0, marathon: 0, look: 0, lang: '', born: 0 });
   /* Only fields we know, of the right kind. Null when it is no save of ours. */
   function valid(old) {
     if (!old || typeof old !== 'object') return null;
@@ -63,17 +64,19 @@
     for (const k of Object.keys(s)) if (typeof old[k] === typeof s[k] && Array.isArray(old[k]) === Array.isArray(s[k])) s[k] = old[k];
     return s;
   }
-  function onDisk() { try { return valid(JSON.parse(localStorage.getItem(KEY))); } catch (e) { return null; /* private mode, or not ours */ } }
+  /* Where progress is kept: this browser, or what a site wants instead. */
+  const DISK = P.disk || { get: () => localStorage.getItem(KEY), set: (text) => localStorage.setItem(KEY, text) };
+  function onDisk() { try { return valid(JSON.parse(DISK.get())); } catch (e) { return null; /* private mode, or not ours */ } }
   /* The best of two saves, so progress never goes backwards. Sound, colours and language come from a. */
   function merge(a, b) {
-    if (a.born !== b.born) return a.born > b.born ? a : { ...b, sound: a.sound, lang: a.lang };
+    if (a.born !== b.born) return a.born > b.born ? a : { ...b, sound: a.sound, music: a.music, lang: a.lang };
     const most = (x, y) => Array.from({ length: Math.max(x.length, y.length) }, (_, i) => Math.max(x[i] || 0, y[i] || 0)), late = a.day >= b.day ? a : b;
     return { ...a, reached: Math.max(a.reached, b.reached), stars: most(a.stars, b.stars), gold: most(a.gold, b.gold), marathon: Math.max(a.marathon, b.marathon),
       day: late.day, streak: a.day === b.day ? Math.max(a.streak, b.streak) : late.streak, dayBest: a.day === b.day ? Math.max(a.dayBest, b.dayBest) : late.dayBest };
   }
   let save = onDisk() || blank();
   /* The game may be open in two tabs. What the other one saved meanwhile is kept. */
-  const store = () => { const other = onDisk(); if (other) save = merge(save, other); try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* private mode */ } };
+  const store = () => { const other = onDisk(); if (other) save = merge(save, other); try { DISK.set(JSON.stringify(save)); } catch (e) { /* private mode */ } };
 
   /* Progress that comes along in the address, from the same game on another site: #k=... */
   const pack = () => btoa(JSON.stringify([save.reached, save.stars.map((n) => n || 0).join(''), save.gold.map((n) => (n ? 1 : 0)).join(''), save.day, save.dayBest, save.streak, save.marathon, save.look, save.lang]))
@@ -96,10 +99,11 @@
   const starSum = (from, to) => save.stars.slice(from, to).reduce((s, n) => s + (n || 0), 0);
   const goldSum = (from, to) => save.gold.slice(from, to).filter(Boolean).length;
 
-  X.use(save.lang || X.pick(navigator.languages || [navigator.language]));
+  X.use(save.lang || X.pick(P.langs ? P.langs() : navigator.languages || [navigator.language]));
 
   let paused = false, busy = false, hush = false;
   M.allow(() => save.sound && !paused && !hush);
+  if (M.hasMusic) M.music(() => save.music && save.sound); // only in versions for sites that want music in the background
   const { note, pitch } = M;
 
   /* ---------- game state ---------- */
@@ -137,12 +141,15 @@
     M.begin(mode === 'level' ? placeOf(index) : mode === 'daily' ? day : 4);
     dress(); tip(introFor(mode, index));
     layout(); hud(); setActive(true); wake(); stir();
-    placeHand(); prepare();
+    placeHand(); placeBrand(); prepare();
   }
 
   /* The words that stay on screen, in the chosen language. */
   function words() {
     document.documentElement.lang = X.lang();
+    const day = String(S.day);
+    $('place').textContent = S.mode === 'level' ? placeName(placeOf(S.index)) : S.mode === 'marathon' ? (save.marathon ? t('Best {n}', { n: save.marathon }) : '')
+      : new Date(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6)).toLocaleDateString(X.lang(), { day: 'numeric', month: 'short' });
     $('title').textContent = S.mode === 'daily' ? t('Daily parade') : S.mode === 'marathon' ? t('Marathon {n}', { n: S.run.k }) : t('Level {n}', { n: S.index + 1 });
     for (const [id, word] of [['dailyBtn', 'Daily'], ['restartBtn', 'Restart'], ['hintBtn', 'Hint'], ['againBtn', 'Played before?']]) $(id).querySelector('.word').textContent = t(word);
     for (const [id, word] of [['dailyBtn', 'Daily parade'], ['restartBtn', 'Restart'], ['soundBtn', 'Sound'], ['field', 'Puzzle board. Tap an arrow to send it off.'], ['shareText', 'Result to copy']]) $(id).setAttribute('aria-label', t(word));
@@ -170,6 +177,11 @@
     const i = [...C.freeSet(S.level, S.alive, 0)][0], [x, y] = px(S.level.bands[i].c.slice(-1)[0]);
     $('hand').style.left = x + 'px'; $('hand').style.top = y + 'px';
   }
+  /* The first board is small, so the name of the game has room above it. */
+  function placeBrand() {
+    const top = $('tip').getBoundingClientRect().bottom, show = S.mode === 'level' && !S.index && !SHORT.matches && view.oy - top > 76;
+    $('brand').hidden = !show; if (show) $('brand').style.top = (top + view.oy) / 2 + 'px';
+  }
   /* After a long pause the hint button nudges, instead of interrupting. */
   function stir() {
     clearTimeout(idle); $('hintBtn').classList.remove('nudge');
@@ -191,8 +203,13 @@
   }
 
   function hud() {
-    $('hearts').innerHTML = [0, 1, 2].map((i) => HEART.replace('<svg', i < S.hearts ? '<svg' : '<svg class="gone"')).join('');
+    if (!$('hearts').firstChild) $('hearts').innerHTML = HEART.repeat(3);
+    [...$('hearts').children].forEach((h, i) => h.classList.toggle('gone', i >= S.hearts));
     $('hearts').setAttribute('aria-label', t('{n} try left|{n} tries left', { n: S.hearts }));
+    const left = S.alive.filter(Boolean).length;
+    $('count').textContent = left; $('left').style.setProperty('--done', 1 - left / S.alive.length);
+    $('left').classList.toggle('kept', S.kept); $('worth').hidden = !S.kept; // carried on after three mistakes: this board is worth one star
+    $('left').setAttribute('aria-label', t('{n} arrow left|{n} arrows left', { n: left }));
     const daily = S.mode === 'daily', level = S.mode === 'level', gold = S.goal > 0 && S.best >= S.goal;
     $('score').hidden = !daily; $('score').textContent = S.score;
     $('chain').textContent = daily ? (S.chain > 1 ? t('Chain ×{n}', { n: S.chain }) : '') : gold ? t('Gold trumpet!') : S.goal ? t('Chain {n} / {goal}', { n: S.chain, goal: S.goal }) : S.chain > 1 ? t('Chain {n}', { n: S.chain }) : '';
@@ -231,7 +248,7 @@
     S.fx = S.fx.filter((f) => !(f.type === 'bump' && f.i === r.at));
     S.fx.push({ type: 'bump', i: r.at, e, t: 0, dist: r.stops[e].n - 0.55 });
     r.stops.forEach((s, way) => {
-      S.fx.push({ type: 'path', i: r.at, e: way, t: 0, n: s.n }, s.gate === undefined ? { type: 'shake', i: s.by, t: -0.16 } : { type: 'knock', g: s.gate, t: -0.16 });
+      S.fx.push({ type: 'path', i: r.at, e: way, t: 0, n: s.n }, s.gate === undefined ? { type: 'shake', i: s.by, t: -HIT, hot: true } : { type: 'knock', g: s.gate, t: -HIT, hot: true });
     });
     const shut = r.stops[e].gate;
     if (shut !== undefined) gateTip(shut);
@@ -256,18 +273,18 @@
     S.score += pts;
     group.forEach((j) => {
       S.alive[j] = false; S.flown++;
-      if (end[j] !== undefined) return S.fx.push({ type: 'fly', i: j, e: end[j], s: 0, v: 5 });
+      if (end[j] !== undefined) return S.fx.push({ type: 'fly', i: j, e: end[j], s: 0, v: V0, t: 0 });
       /* Swept along by the gold arrow, at the moment it gets there. */
       const line = lineOf(group[0], 0), at = line.pts.findIndex(([x, y], n) => n > line.n && bands[j].c.some(([a, b]) => a === x && b === y));
       const n = at < 0 ? 1 : at - line.n, [dx, dy] = C.DIRS[at < 0 ? bands[group[0]].d : line.dirs[at]];
-      S.fx.push({ type: 'swept', i: j, dx, dy, t: -(Math.sqrt(25 + 64 * n) - 5) / 32 });
+      S.fx.push({ type: 'swept', i: j, dx, dy, t: -(Math.sqrt(V0 * V0 + 2 * PULL * n) - V0) / PULL });
     });
+    bands.forEach((k, i) => { if (S.alive[i] && k.l > was && k.l <= S.flown) S.fx.push({ type: 'awake', i, t: 0 }); });
     gates.forEach(([, , n], k) => { if (n > was && n <= S.flown) { S.fx.push({ type: 'open', g: k, t: 0 }); note(pitch(2) / 2, 0.1, 0.25); note(pitch(4) / 2, 0.18, 0.3); } });
     const h = bands[group[0]].c.slice(-1)[0], gold = S.goal > 0 && !hadGold && S.best >= S.goal;
     const done = S.alive.every((a) => !a);
-    if (gold) { if (!done) S.pops.push({ x: h[0], y: h[1], t: -0.35, text: t('Gold trumpet!'), big: true }); [5, 7, 9].forEach((n, i) => note(pitch(n), 0.1 + i * 0.08, 0.35)); }
-    else if (S.mode === 'daily') S.pops.push({ x: h[0], y: h[1], t: 0, text: '+' + pts, big: S.chain > 2 });
-    else if (S.chain > 1) S.pops.push({ x: h[0], y: h[1], t: 0, text: t('Chain {n}', { n: S.chain }), big: S.chain > 3 });
+    if (gold) { if (S.alive.filter(Boolean).length > 3) S.pops.push({ x: h[0], y: h[1], t: -0.35, text: t('Gold trumpet!'), big: true }); [5, 7, 9].forEach((n, i) => note(pitch(n), 0.1 + i * 0.08, 0.35)); }
+    else if (S.mode === 'daily') S.pops.push({ x: h[0], y: h[1], t: 0, text: '+' + pts, big: S.chain > 2, near: 3 });
     $('hand').hidden = true;
     if (group.includes(S.glow)) S.glow = -1;
     M.leave(group.map((j) => bands[j].k), S.chain, facing(lineOf(group[0], end[group[0]] || 0).out));
@@ -328,7 +345,8 @@
       }
       return;
     }
-    S.glow = best; S.hints--; hud(); wake();
+    S.glow = best; S.hints--; if (!calm) S.fx.push({ type: 'swell', i: best, t: 0 });
+    hud(); wake();
   }
 
   /* ---------- cards ---------- */
@@ -337,9 +355,11 @@
     $('toast').hidden = true; S.toast = false;
     setActive(false);
     $('stars').innerHTML = o.stars === undefined ? '' : starRow(o.stars);
-    $('cardTitle').textContent = o.title; $('cardText').textContent = o.text || '';
+    $('cardTitle').textContent = o.title;
+    /* Each sentence is a piece of its own, so lines break between sentences first. */
+    $('cardText').replaceChildren(...((o.text || '').match(/\s+|[^\s.!?।。！？][^.!?।。！？\n]*[.!?।。！？]*/g) || []).map((x) => (x.trim() ? Object.assign(document.createElement('span'), { textContent: x }) : x)));
     $('cardText').hidden = !o.text;
-    ['modes', 'looks', 'grid'].forEach((id) => $(id).replaceChildren()); $('shareText').hidden = true; $('card').classList.toggle('menu', !!o.menu);
+    ['modes', 'looks', 'grid'].forEach((id) => $(id).replaceChildren()); $('shareText').hidden = true; $('langBtn').hidden = true; $('card').classList.toggle('menu', !!o.menu);
     const a = $('primary'), b = $('secondary');
     a.hidden = !o.go; if (o.go) { a.textContent = o.go[0]; a.onclick = o.go[1]; }
     b.hidden = !o.alt; if (o.alt) { b.textContent = o.alt[0]; b.onclick = o.alt[1]; }
@@ -353,12 +373,12 @@
     for (let i = 0; i < (big ? 60 : 26); i++) S.fx.push({ type: 'party', t: -(i % 9) * (big ? 0.07 : 0.03), x: (i * 0.618) % 1, k: i % look.band.length, v: 0.6 + ((i * 7) % 10) * 0.05 });
     wake();
   }
-  /* A short message over the board, then straight on. A tap skips the wait. */
+  /* A short message over the board, then straight on; stars alone need less time than words. A tap skips the wait. */
   function toast(stars, text, next, ms) {
     $('toast').innerHTML = stars === null ? '' : starRow(stars);
     if (text) $('toast').append(Object.assign(document.createElement('b'), { textContent: text }));
     $('toast').hidden = false; S.toast = next;
-    after(() => { if (S.toast) next(); }, ms || 1200);
+    after(() => { if (S.toast) next(); }, ms || (text ? 1200 : 800));
   }
 
   /* A cleared board shows its result after a moment, or counts at once if the player goes elsewhere before that. */
@@ -379,7 +399,7 @@
     /* Once, early enough that little is lost. */
     if (first && n === 5 && forgets()) return after(() => keepCard(next), 900);
     /* Only the hard levels stop for a card. The rest flow straight on. */
-    if (!isHard(i)) return toast(stars, won ? t('New colours: {name}', { name: t(won.name) }) : gold ? t('Gold trumpet') : '', next, won ? 2400 : 1200);
+    if (!isHard(i)) return toast(stars, won ? t('New colours: {name}', { name: t(won.name) }) : gold ? t('Gold trumpet') : '', next, won ? 2400 : 0);
     const lines = [], idea = Object.keys(C.IDEAS).find((k) => C.IDEAS[k] === n + 1);
     const golds = goldSum(p * 10, n);
     if (isFinale(i)) lines.push(t('{n} of 30 stars', { n: starSum(p * 10, n) }) + (golds ? ', ' + t(TRUMPETS, { n: golds }) : ''));
@@ -475,33 +495,37 @@
     button($('modes'), t('Marathon'), open(MARATHON_FROM) ? (save.marathon ? t('Best {n}', { n: save.marathon }) : t('How far can you go?')) : t('After level {n}', { n: MARATHON_FROM }), marathon, !open(MARATHON_FROM));
     if (forgets() && save.reached) button($('modes'), t('Keep your levels'), t('Go on there'), () => keepCard(() => levels(go)));
     LOOKS.forEach((l, i) => {
-      const off = total < l.stars, b = button($('looks'), off ? '★ ' + l.stars : t(l.name), '', () => { save.look = i; store(); dress(); wake(); levels(go); }, off);
+      const off = total < l.stars, b = button($('looks'), off ? String(l.stars) : t(l.name), '', () => { save.look = i; store(); dress(); wake(); levels(go); }, off);
       const [bg] = l.field || FIELDS[0];
-      b.style.cssText = 'background:' + bg + ';color:' + l.ink; b.setAttribute('aria-pressed', String(i === save.look));
+      if (off) b.className = 'with-star'; else b.style.cssText = 'background:' + bg + ';color:' + l.ink; // the page shows only colours that are won
+      b.setAttribute('aria-pressed', String(i === save.look));
       b.setAttribute('aria-label', t(off ? '{name} colours, needs {n} stars, you have {have}' : '{name} colours', { name: t(l.name), n: l.stars, have: total }));
     });
     const here = S.mode === 'level' ? S.index : save.reached;
     for (let p = 0; p < Math.max(PLACES.length, placeOf(save.reached) + 1); p++) {
       const from = p * 10, h = document.createElement('h2'), n = document.createElement('small'), there = from <= save.reached;
-      n.textContent = there ? '★ ' + t('{n} of 30', { n: starSum(from, from + 10) }) : t('Levels {a} to {b}', { a: from + 1, b: from + 10 });
-      h.append(placeName(p), n); h.classList.toggle('far', !there); $('grid').append(h);
+      n.textContent = there ? t('{n} of 30', { n: starSum(from, from + 10) }) : t('Levels {a} to {b}', { a: from + 1, b: from + 10 });
+      h.append(placeName(p), n); h.classList.toggle('locked', !there); n.classList.toggle('with-star', there); $('grid').append(h);
       for (let i = from; there && i < from + 10; i++) {
-        const stars = save.stars[i] || 0, b = button($('grid'), String(i + 1), '★'.repeat(stars), () => start('level', i), i > save.reached);
+        const stars = save.stars[i] || 0, b = button($('grid'), String(i + 1), '', () => start('level', i), i > save.reached);
+        if (stars) b.lastChild.innerHTML = starRow(stars);
         b.setAttribute('aria-label', b.disabled ? t('Level {n}, locked', { n: i + 1 }) : t('Level {n}, {s} stars', { n: i + 1, s: stars }) + (save.gold[i] ? ', ' + t('Gold trumpet') : ''));
         b.className = (i === here ? 'now ' : '') + (save.gold[i] ? 'gold' : '');
       }
     }
-    const head = document.createElement('h2'); head.textContent = '🌐 ' + t('Language'); $('grid').append(head);
+    if (M.hasMusic) { const b = button($('modes'), t('Music'), t(save.music ? 'On' : 'Off'), () => { save.music = !save.music; store(); M.music(); levels(go); }); b.setAttribute('aria-pressed', String(save.music)); }
+    const head = document.createElement('h2'); head.className = 'globe'; head.append(t('Language')); $('grid').append(head);
+    $('langBtn').hidden = false; $('langBtn').setAttribute('aria-label', t('Language')); $('langBtn').onclick = () => { $('grid').scrollTop = head.offsetTop - 14; };
     const box = Object.assign(document.createElement('div'), { id: 'langs' }); $('grid').append(box);
     X.LANGS.forEach(([code, name]) => {
-      const b = button(box, name, '', () => { save.lang = X.use(code); store(); words(); hud(); if (!S.flown) tip(introFor(S.mode, S.index)); layout(); wake(); levels(go); $('grid').scrollTop = 1e5; });
+      const b = button(box, name, '', () => { save.lang = X.use(code); store(); words(); hud(); if (!S.flown) tip(introFor(S.mode, S.index)); refit(); levels(go); $('grid').scrollTop = 1e5; });
       b.lang = code; b.setAttribute('aria-pressed', String(code === X.lang()));
     });
     if (save.reached < DAILY_FROM) button($('grid'), t('Played before?'), '', again).className = 'again';
     /* Last in the list, where nobody presses it by accident. The big button on the next card is the safe one. */
     if (save.reached) button($('grid'), t('Start over'), '', () => card({
       title: t('Start over?'), text: t('This clears your levels, stars, gold trumpets, daily streak and best Marathon. It cannot be undone.'),
-      go: [t('Keep my progress'), () => levels(go)], alt: [t('Start over'), () => { save = { ...blank(), sound: save.sound, lang: save.lang, born: Math.max(Date.now(), save.born + 1) }; store(); start('level', 0); }],
+      go: [t('Keep my progress'), () => levels(go)], alt: [t('Start over'), () => { save = { ...blank(), sound: save.sound, music: save.music, lang: save.lang, born: Math.max(Date.now(), save.born + 1) }; store(); start('level', 0); }],
     })).className = 'over';
     const now = $('grid').querySelector('.now');
     if (now) $('grid').scrollTop = now.offsetTop + now.offsetHeight / 2 - $('grid').clientHeight / 2;
@@ -527,21 +551,38 @@
     }
   }
 
+  /* Everything finds its place again: another language, or the font has come. */
+  const refit = () => { layout(); placeHand(); placeBrand(); wake(); };
+
   /* ---------- drawing ---------- */
   const SHORT = matchMedia('(max-height:520px) and (min-aspect-ratio:3/2)');
+  const V0 = 7, PULL = 38; // an arrow's speed as it takes off, and how fast that grows, in squares
+  const HIT = 0.1, BUMP = 0.36; // seconds until a blocked arrow touches what is in its way, and until it is back
+  const IN = 0.4; // seconds until the last piece of a new board has arrived
+  let letters = 'sans-serif', baked = '';
+  const still = document.createElement('canvas'), sg = still.getContext('2d'), over = document.createElement('canvas'), og = over.getContext('2d'); // the surface and every piece at rest, so a frame only draws what moves
   /* The board turns on its side when that lets its squares be bigger, so it always fits without zooming. */
   function layout() {
     const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2), box = (id) => $(id).getBoundingClientRect(), L = S.level;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    canvas.width = still.width = over.width = Math.round(w * dpr); canvas.height = still.height = over.height = Math.round(h * dpr);
+    letters = getComputedStyle(document.body).fontFamily; baked = '';
     /* Waiting arrows and gates can bring up a one-line tip later on, so its place is kept free. */
     const line = L.gates.length || L.bands.some((k) => k.l) ? box('levelsBtn').bottom + 49 : 0;
     const room = SHORT.matches // short, wide screens: buttons at the sides, board at full height
-      ? { l: box('levelsBtn').left + 142, r: box('soundBtn').left - 12, t: 12, b: h - 12 }
+      ? { l: box('levelsBtn').left + Math.max(142, box('levelsBtn').width + 12), r: box('soundBtn').left - 12, t: 12, b: h - 12 }
       : { l: 10, r: w - 10, t: Math.max(box('levelsBtn').bottom + 20, line, $('tip').textContent ? box('tip').bottom + 8 : 0), b: box('hintBtn').top - 14 };
-    const fit = (cols, rows) => Math.max(14, Math.min((room.r - room.l) / cols, (room.b - room.t) / rows, 68));
+    const top = Math.max(68, Math.min(100, Math.min(w, h) * 0.12)); // big screens may have bigger squares
+    const most = (cols, rows, rim) => Math.min((room.r - room.l - rim) / cols, (room.b - room.t - rim) / rows, top);
+    /* The surface gets a wider rim, but never at the cost of squares that are small already. */
+    const fit = (cols, rows) => Math.max(14, most(cols, rows, 14), Math.min(38, most(cols, rows, 0)));
     const flip = fit(L.h, L.w) > fit(L.w, L.h) * 1.01, [cols, rows] = flip ? [L.h, L.w] : [L.w, L.h], cell = fit(cols, rows);
-    view = { cell, w, h, dpr, flip, cols, rows, ox: (room.l + room.r - cell * cols) / 2, oy: (room.t + room.b - cell * rows) / 2 };
+    const ox = (room.l + room.r - cell * cols) / 2, oy = (room.t + room.b - cell * rows) / 2;
+    view = { cell, w, h, dpr, flip, cols, rows, ox, oy, rim: Math.min(11, cell * 0.2, ox - room.l + 5, oy - room.t + 3) };
+    document.documentElement.style.setProperty('--board', Math.round(cell * cols + 46) + 'px'); // the bars end where a big board ends
+    $('toast').style.left = ox + cell * cols / 2 + 'px';
   }
+  /* A font that arrives late is used from then on. */
+  if (document.fonts) document.fonts.addEventListener('loadingdone', () => { baked = ''; wake(); });
   /* From board squares to the screen, and the same for directions. */
   const px = ([x, y]) => (view.flip ? [view.ox + (y + 0.5) * view.cell, view.oy + (x + 0.5) * view.cell] : [view.ox + (x + 0.5) * view.cell, view.oy + (y + 0.5) * view.cell]);
   const facing = (d) => (view.flip ? 3 - d : d);
@@ -564,120 +605,261 @@
   }
   /* The direction of the step that ends at t, or that t is in the middle of. */
   const headingAt = ({ dirs, out }, t) => { const n = Math.ceil(t); return n < dirs.length ? dirs[Math.max(1, n)] : out; };
-  function trace(line, from, to, width, colour) {
-    const pts = [from];
-    for (let t = Math.floor(from) + 1; t < to; t++) pts.push(t);
-    pts.push(to);
-    g.beginPath(); pts.forEach((t, i) => { const [x, y] = px(pointAt(line, t)); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+
+  const blend = (a, b, f) => '#' + [1, 3, 5].map((i) => { const x = parseInt(a.slice(i, i + 2), 16), y = parseInt(b.slice(i, i + 2), 16); return Math.round(x + (y - x) * f).toString(16).padStart(2, '0'); }).join('');
+  const tones = new Map(), tone = (a, b, f) => { const k = a + b + f; let c = tones.get(k); if (!c) { if (tones.size > 4000) tones.clear(); tones.set(k, c = blend(a, b, f)); } return c; };
+  const dark = () => parseInt(field[0].slice(1, 3), 16) < 128;
+  const surface = () => tone(field[0], look.paper, dark() ? 0.42 : 0.62);
+  /* Everything on the board is lit from above: the same shape in a deeper shade shows a little below it. */
+  const lip = () => Math.max(1.5, view.cell * 0.055), under = (c) => tone(c, '#000000', dark() ? 0.42 : 0.26);
+
+  /* The way from one point of a line to another, with round bends, moved by (dx, dy) on the screen. */
+  const BEND = 0.33;
+  function trace(line, from, to, width, colour, dy, dx) {
+    const at = (t) => { const [x, y] = px(pointAt(line, t)); return [x + (dx || 0), y + (dy || 0)]; };
+    g.beginPath(); g.moveTo(...at(from));
+    for (let t = Math.floor(from) + 1; t < to; t++) if (headingAt(line, t) !== headingAt(line, t + 0.5)) g.arcTo(...at(t), ...at(Math.min(to, t + 1)), view.cell * Math.min(BEND, t - from, to - t));
+    g.lineTo(...at(to));
     g.strokeStyle = colour; g.lineWidth = view.cell * width; g.stroke();
   }
+  /* Arrows, rails and gates look like soft clay, lit from the top left: darker at the edge, lighter where they bulge. draw(width, colour, dy, dx)
+     paints one layer. flat runs to 1 as a piece melts away. */
+  const LAYERS = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [1 - 0.115 * i, Math.round((-0.14 + 0.4 * (i / 7) ** 0.75) * 50) / 50, 0.044 * i / 7]);
+  const shade = (c, f) => (f ? tone(c, f < 0 ? '#000000' : '#ffffff', Math.abs(f)) : c);
+  function clay(colour, flat, draw) {
+    const u = view.cell, k = (1 - (flat || 0)) * (dark() ? 0.75 : 1);
+    draw(1, k < 0.05 ? colour : shade(colour, -0.3 * k), lip(), lip() * 0.3);
+    for (const [w, f, up] of LAYERS) draw(w, shade(colour, Math.round(f * k * 50) / 50), -up * u, -up * u * 0.7);
+  }
+  /* The shadow on the board; up from 0 to 1 as a piece rises from it. */
+  const shadows = (draw, up) => { const u = view.cell, a = dark() ? 0.2 : 0.075; for (const w of [0.12, 0.05]) { const f = u * (0.07 + 0.2 * up); draw(w + 0.06 * up, 'rgba(16,30,48,' + a + ')', f + lip(), f * 0.7); } };
 
   const MARK = { pairs: 'p', waits: 'l', twos: 't', brass: 'b' }; // where a band keeps each idea
   const dot = (x, y, r, fill) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = fill; g.fill(); };
   function write(text, x, y, size, colour) {
-    g.fillStyle = colour; g.font = '700 ' + size + 'px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);
+    g.fillStyle = colour; g.font = '700 ' + size + 'px ' + letters; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y);
   }
-  /* The head is itself the arrow, so there is only one thing to read. */
-  function head(line, t, d, colour, sign) {
-    const u = view.cell, [hx, hy] = px(pointAt(line, t)), turn = facing(d);
-    g.save(); g.translate(hx, hy); g.rotate(turn * Math.PI / 2);
-    g.beginPath(); g.moveTo(0, -u * 0.38); g.lineTo(u * 0.36, u * 0.16); g.lineTo(-u * 0.36, u * 0.16); g.closePath();
-    g.fillStyle = g.strokeStyle = colour; g.lineWidth = u * 0.14; g.fill(); g.stroke();
-    if (sign) { g.translate(0, -u * 0.02); g.rotate(-turn * Math.PI / 2); g.scale(u * 0.19, u * 0.19); g.fillStyle = look.paper; g.fill(sign); }
-    g.restore();
+  /* A shape with every corner rounded, from [x, y, radius] corners. */
+  function rounded(path, corners) {
+    const [a] = corners, z = corners[corners.length - 1];
+    path.moveTo((a[0] + z[0]) / 2, (a[1] + z[1]) / 2);
+    corners.forEach(([x, y, r], i) => { const n = corners[(i + 1) % corners.length]; path.arcTo(x, y, n[0], n[1], r); });
+    path.closePath(); return path;
   }
-  /* o: e which end leads, s how far it has gone, dx a sideways shake, glow for a hint and swell to point it out again, wait how many more it waits for. */
+  /* The head is itself the arrow, so there is only one thing to read. Its shoulders sweep back a little and a short neck, as wide as the body, runs into it.
+     In hundredths of a square, pointing up; w is half the width of the body, r how softly the neck widens. */
+  const headFor = (k) => rounded(new Path2D(), [[0, -56 * k, 17], [57 * k, 26 * k, 15], [0, 20 * k, 90], [-57 * k, 26 * k, 15]]);
+  const THIN = 0.4, THICK = 0.5, HEAD = headFor(0.96), GOLD = headFor(1); // the gold arrow has a thicker body
+  const TOP = [[0.94, -0.04, 0.007], [0.88, 0.02, 0.013], [0.8, 0.06, 0.018], [0.68, 0.1, 0.024], [0.5, 0.12, 0.03]]; // the head's soft top: size, how much lighter, how far up
+  function head(shape, line, t, d, colour, sign, size, flat) {
+    const u = view.cell * (size || 1), [hx, hy] = px(pointAt(line, t)), turn = facing(d), k = (1 - (flat || 0)) * (dark() ? 0.75 : 1);
+    const put = (z, c, dy, dx) => { g.save(); g.translate(hx + (dx || 0), hy + (dy || 0)); g.rotate(turn * Math.PI / 2); g.scale(u / 100 * z, u / 100 * z); g.fillStyle = c; g.fill(shape); g.restore(); };
+    put(1, k < 0.05 ? colour : shade(colour, -0.3 * k), lip() * 1.2, lip() * 0.3); put(1, shade(colour, Math.round(-5 * k) / 50));
+    for (const [z, f, up] of TOP) put(z, shade(colour, Math.round(f * k * 50) / 50), -up * u, -up * u * 0.7);
+    if (sign) { g.save(); g.translate(hx, hy); g.scale(u * 0.19, u * 0.19); g.fillStyle = look.paper; g.fill(sign); g.restore(); }
+  }
+  const headShadow = (shape, line, t, d, size) => (w, c, dy, dx) => { const [hx, hy] = px(pointAt(line, t)), u = view.cell / 100 * (size || 1) * (1 + w); g.save(); g.translate(hx + dx, hy + dy); g.rotate(facing(d) * Math.PI / 2); g.scale(u, u); g.fillStyle = c; g.fill(shape); g.restore(); };
+  /* o: e which end leads, s how far it has gone, dx a sideways shake, glow for a hint and swell to point it out again, hot from 0 to 1 when it was in the way,
+     wait how many more it waits for, woke from 0 to 1 as it stops waiting, gone from 0 to 1 as it melts into the field, size of the head. */
   function drawBand(i, o) {
-    const k = S.level.bands[i], line = lineOf(i, o.e || 0), n = line.n, s = o.s || 0, u = view.cell, wait = o.wait > 0;
-    const colour = wait ? look.wait : k.b ? look.gold : look.band[k.k], pale = wait ? look.waitPale : k.b ? look.goldPale : look.pale[k.k];
+    const k = S.level.bands[i], line = lineOf(i, o.e || 0), n = line.n, s = o.s || 0, u = view.cell, wait = o.wait > 0, w = k.b ? THICK : THIN, shape = k.b ? GOLD : HEAD;
+    let colour = wait ? look.wait : k.b ? look.gold : look.band[k.k], pale = wait ? look.waitPale : k.b ? look.goldPale : look.pale[k.k];
+    if (o.woke < 1) { colour = blend(look.wait, colour, o.woke); pale = blend(look.waitPale, pale, o.woke); }
+    if (o.gone) { colour = blend(colour, field[0], o.gone); pale = blend(pale, field[0], o.gone); }
+    const back = k.t && (headingAt(line, s + 0.01) + 2) % 4, front = headingAt(line, s + n), sign = k.p && SIGNS[(k.p - 1) % 3];
     g.save();
     if (o.dx) g.translate(o.dx * u, 0);
     g.lineCap = g.lineJoin = 'round';
-    if (o.glow) trace(line, s, s + n, 0.86 + 0.06 * Math.sin(o.glow * 6) + o.swell, '#ffd84d');
-    else if (S.fresh && k[MARK[S.fresh]]) trace(line, s, s + n, 0.86, look.paper);
-    trace(line, s, s + n, k.b ? 0.5 : 0.36, pale);
-    if (k.t) head(line, s, (headingAt(line, s + 0.01) + 2) % 4, colour);
-    head(line, s + n, headingAt(line, s + n), colour, k.p && SIGNS[(k.p - 1) % 3]);
-    g.restore();
-    if (wait) {
-      const [x, y] = px(pointAt(line, s + n - 1));
-      dot(x + (o.dx || 0) * u, y, Math.max(10, u * 0.3), look.paper); write(o.wait, x + (o.dx || 0) * u, y + u * 0.02, Math.max(13, u * 0.38), look.soft);
+    if (o.glow) trace(line, s, s + n, 0.9 + 0.05 * Math.sin(o.glow * 6) + o.swell, '#ffd84d');
+    else if (S.fresh && k[MARK[S.fresh]]) { trace(line, s, s + n, 0.96, field[1]); trace(line, s, s + n, 0.88, look.paper); }
+    const flat = o.gone || 0;
+    if (flat < 0.5) { const up = o.up || 0; shadows((z, c, dy, dx) => trace(line, s, s + n, w + z, c, dy, dx), up); shadows(headShadow(shape, line, s + n, front, o.size), up); if (k.t) shadows(headShadow(shape, line, s, back, o.size), up); }
+    clay(pale, flat, (z, c, dy, dx) => trace(line, s, s + n, w * z, c, dy, dx));
+    if (k.t) head(shape, line, s, back, colour, 0, o.size, flat);
+    head(shape, line, s + n, front, colour, sign, o.size, flat);
+    if (wait || o.woke < 1) {
+      const [x, y] = px(pointAt(line, s + n - 1)), r = Math.max(10, u * 0.3) * (wait || calm ? 1 : 1 - o.woke);
+      if (!wait) g.globalAlpha *= 1 - o.woke;
+      dot(x, y + lip() * 0.8, r, under(colour)); dot(x, y, r, look.paper); if (wait) write(o.wait, x, y + u * 0.02, Math.max(13, u * 0.38), look.soft);
     }
+    g.restore();
   }
   function drawRail([x, y, s]) {
-    const u = view.cell, [a, b] = px([x, y]), r = u * 0.3, up = s ? 1 : -1;
-    if (S.fresh === 'rails') dot(a, b, u * 0.48, look.paper);
-    g.lineCap = 'round'; g.strokeStyle = look.post; g.lineWidth = u * 0.17;
-    g.beginPath(); g.moveTo(a - r, b - r * up); g.lineTo(a + r, b + r * up); g.stroke();
+    const u = view.cell, [a, b] = px([x, y]), r = u * 0.29, up = s ? 1 : -1;
+    if (S.fresh === 'rails') { dot(a, b, u * 0.5, field[1]); dot(a, b, u * 0.46, look.paper); }
+    g.lineCap = 'round';
+    const bar = (z, c, dy, dx) => { g.lineWidth = u * z; g.strokeStyle = c; g.beginPath(); g.moveTo(a - r + dx, b - r * up + dy); g.lineTo(a + r + dx, b + r * up + dy); g.stroke(); };
+    shadows((z, c, dy, dx) => bar(0.2 + z, c, dy, dx), 0); clay(look.post, 0, (z, c, dy, dx) => bar(0.2 * z, c, dy || 0, dx || 0));
   }
-  /* open runs from 0 to 1 as the gate goes. */
-  function drawGate([x, y, n], open, dx) {
-    const u = view.cell, [a, b] = px([x, y]), r = u * 0.26 * (1 + open * 0.4);
-    if (S.fresh === 'gates' && !open) dot(a, b, u * 0.62, look.paper);
-    g.save(); g.globalAlpha *= 1 - open; g.translate(a + dx * u, b);
-    g.fillStyle = g.strokeStyle = look.post; g.lineJoin = 'round'; g.lineWidth = u * 0.24; g.fillRect(-r, -r, r * 2, r * 2); g.strokeRect(-r, -r, r * 2, r * 2);
+  /* open runs from 0 to 1 as the gate goes: its two halves slide apart. */
+  /* A pink ring round the arrow that was in the way. Drawn before all arrows, so it covers none. */
+  function drawBlame(i, hot, dx) {
+    const line = lineOf(i, 0);
+    g.save(); g.translate((dx || 0) * view.cell, 0); g.lineCap = g.lineJoin = 'round';
+    trace(line, 0, line.n, 1.02, blend(surface(), look.pink, hot)); trace(line, 0, line.n, 0.82, blend(surface(), look.pink, hot * 0.16));
+    g.restore();
+  }
+  function drawGate([x, y, n], open, dx, hot) {
+    const u = view.cell, [a, b] = px([x, y]), r = u * 0.38, slip = calm ? 0 : u * 0.3 * (1 - (1 - open) ** 3);
+    if (S.fresh === 'gates' && !open) { dot(a, b, u * 0.64, field[1]); dot(a, b, u * 0.6, look.paper); }
+    g.save(); g.translate(a + dx * u, b);
+    const was = g.globalAlpha;
+    if (hot > 0) for (const [z, f] of [[1.36, hot], [1.14, hot * 0.16]]) { g.fillStyle = blend(surface(), look.pink, f); g.beginPath(); rounded(g, square(lip() / 2, r * z, r * z * 0.4)); g.fill(); }
+    g.globalAlpha = was * (1 - open);
+    for (const [down, colour] of [[lip(), under(look.post)], [0, look.post]]) {
+      g.fillStyle = colour; g.beginPath();
+      if (open) { half(-1, r, slip, down); half(1, r, slip, down); } else rounded(g, square(down, r, r * 0.34));
+      g.fill();
+    }
     if (n > S.flown) write(n - S.flown, 0, u * 0.02, Math.max(12, u * 0.42), look.paper);
     g.restore();
   }
+  const square = (down, r, c) => [[r, -r + down, c], [r, r + down, c], [-r, r + down, c], [-r, -r + down, c]];
+  const half = (side, r, slip, down) => rounded(g, [[side * slip, -r + down, 0], [side * (r + slip), -r + down, r * 0.34], [side * (r + slip), r + down, r * 0.34], [side * slip, r + down, 0]]);
 
+  /* The board's own outline (a diamond, a ring, two halves...), a little bigger than its squares. */
+  function outline() {
+    const { cols, rows, cell: u, ox, oy, rim } = view, L = S.level, has = (x, y) => x >= 0 && y >= 0 && x < cols && y < rows && C.inside(L, view.flip ? y : x, view.flip ? x : y);
+    const from = new Map(), path = new Path2D(), add = (x, y, d) => { const k = x + ',' + y; from.set(k, (from.get(k) || []).concat(d)); };
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (has(x, y)) {
+      if (!has(x, y - 1)) add(x, y, 1);
+      if (!has(x + 1, y)) add(x + 1, y, 2);
+      if (!has(x, y + 1)) add(x + 1, y + 1, 3);
+      if (!has(x - 1, y)) add(x, y + 1, 0);
+    }
+    /* Follow the edges clockwise, keeping only the corners. */
+    for (const [key, dirs] of from) while (dirs.length) {
+      let [x, y] = key.split(',').map(Number), d = dirs.pop(), next; const first = d, turns = [];
+      for (;;) {
+        x += C.DIRS[d][0]; y += C.DIRS[d][1];
+        const out = from.get(x + ',' + y), home = !out.length; // only the start has no way on
+        next = home ? first : out.splice(Math.max(0, out.indexOf((d + 1) % 4)), 1)[0];
+        if (next !== d) turns.push([x, y, d, next]);
+        if (home) break;
+        d = next;
+      }
+      const side = (d) => [C.DIRS[d][1], -C.DIRS[d][0]];
+      rounded(path, turns.map(([a, b, p, q]) => { const [m, n] = side(p), [v, w] = side(q); return [ox + a * u + (m + v) * rim, oy + b * u + (n + w) * rim, (q === (p + 1) % 4 ? 0.34 * u + rim : 0.4 * u - rim)]; }));
+    }
+    return path;
+  }
+  function drawSurface() {
+    const { w, h, cell: u } = view, { level } = S, path = outline(), low = Math.min(4, lip() * 1.6), edge = dark() ? tone(field[0], '#000000', 0.3) : tone(field[0], field[1], 0.62);
+    g.fillStyle = field[0]; g.fillRect(0, 0, w, h);
+    g.save(); g.translate(0, low); g.shadowColor = dark() ? 'rgba(0,0,0,.45)' : 'rgba(30,50,75,.2)'; g.shadowBlur = Math.max(10, u * 0.3) * view.dpr; g.shadowOffsetY = Math.max(3, u * 0.09) * view.dpr; g.fillStyle = edge; g.fill(path); g.restore();
+    g.fillStyle = surface(); g.fill(path);
+    for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) if (C.inside(level, x, y)) dot(...px([x, y]), Math.max(1.5, u * 0.05), field[1]);
+  }
+
+  const near1 = (x) => Math.max(0, Math.min(1, x)), soft = (x) => 1 - (1 - near1(x)) ** 3;
   function frame(now) {
     /* The first frame can be stamped slightly before wake() was called, so never step backwards. */
     const dt = Math.max(0, Math.min(0.04, (now - last) / 1000)); last = Math.max(last, now);
-    g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    g.fillStyle = field[0]; g.fillRect(0, 0, view.w, view.h);
-    const { level, alive } = S, u = view.cell, shown = calm ? 1 : Math.max(0.05, Math.min(1, (now - S.born) / 240));
-    for (let y = 0; y < level.h; y++) for (let x = 0; x < level.w; x++) if (C.inside(level, x, y)) dot(...px([x, y]), Math.max(1.5, u * 0.045), field[1]);
-    const move = {}, dx = {}, knock = {}, open = {}, swell = {};
+    const { level, alive } = S, u = view.cell, age = calm ? 9 : Math.max(0, (now - S.born) / 1000), arriving = age < IN;
+    const move = {}, dx = {}, knock = {}, open = {}, swell = {}, woke = {}, hot = {}, shut = {};
     S.fx = S.fx.filter((f) => {
       f.t = (f.t || 0) + dt;
-      const sway = f.t > 0 ? Math.sin(f.t * 48) * 0.09 * (1 - f.t / 0.35) : 0;
-      if (f.type === 'bump') { move[f.i] = [f.e, Math.sin(Math.min(1, f.t / 0.34) * Math.PI) * f.dist]; return f.t < 0.34; }
-      if (f.type === 'shake') { dx[f.i] = sway; return f.t < 0.35; }
-      if (f.type === 'knock') { knock[f.g] = sway; return f.t < 0.35; }
-      if (f.type === 'swell') { swell[f.i] = Math.sin(Math.min(1, f.t / 0.5) * Math.PI) * 0.25; return f.t < 0.5; }
-      if (f.type === 'open') { open[f.g] = f.t / 0.3; return f.t < 0.3; }
+      const sway = f.t > 0 && f.t < 0.35 ? Math.sin(f.t * 48) * 0.09 * (1 - f.t / 0.35) : 0, blame = f.hot ? near1((f.t + HIT) / HIT) * near1((0.9 - f.t) / 0.5) : 0;
+      /* Quickly up to what is in the way, then easing back. */
+      if (f.type === 'bump') { move[f.i] = [f.e, f.dist * (f.t < HIT ? soft(f.t / HIT * 0.6) / soft(0.6) : 1 - (1 - Math.cos(near1((f.t - HIT) / (BUMP - HIT)) * Math.PI)) / 2)]; return f.t < BUMP; }
+      if (f.type === 'shake') { dx[f.i] = sway; hot[f.i] = blame; return f.t < (f.hot ? 0.9 : 0.35); }
+      if (f.type === 'knock') { knock[f.g] = sway; shut[f.g] = blame; return f.t < (f.hot ? 0.9 : 0.35); }
+      if (f.type === 'swell') { swell[f.i] = Math.sin(near1(f.t / 0.5) * Math.PI) * 0.2; return f.t < 0.5; }
+      if (f.type === 'awake') { woke[f.i] = near1(f.t / 0.35); return f.t < 0.35; }
+      if (f.type === 'open') { open[f.g] = near1(f.t / 0.35); return f.t < 0.35; }
       if (f.type === 'path') return f.t < 0.9;
       if (f.type === 'swept') return f.t < 0.3;
       if (f.type === 'party') return f.t * f.v < 1.25;
-      f.v += dt * 32; f.s += f.v * dt;
-      return f.s < lineOf(f.i, f.e).pts.length + Math.max(view.w, view.h) / u;
+      f.v += dt * PULL; f.s += f.v * dt;
+      return leaving(f) < 1;
     });
-    g.globalAlpha = shown;
-    level.rails.forEach(drawRail);
-    level.gates.forEach((gate, k) => { if (gate[2] > S.flown || open[k] !== undefined) drawGate(gate, open[k] || 0, knock[k] || 0); });
+    /* A hint lights both partners of a pair, as they leave together. */
+    const lit = (i) => S.glow >= 0 && (i === S.glow || (!!level.bands[i].p && level.bands[i].p === level.bands[S.glow].p)), lead = (i) => (lit(i) ? S.glow : i);
+    const band = (k, i) => { const [e, s] = move[i] || [0, 0]; drawBand(i, { e, s, dx: dx[i], glow: lit(i) ? now / 1000 : 0, swell: swell[lead(i)] || 0, woke: woke[i], wait: Math.max(0, (k.l || 0) - S.flown) }); };
+    const gate = (q, k) => { if (q[2] > S.flown || open[k] !== undefined) drawGate(q, open[k] || 0, knock[k] || 0, shut[k]); };
+    const blaming = S.fx.some((f) => f.type === 'path'); // a blocked move: its marks go under all arrows, so those at rest wait on a sheet of their own meanwhile
+    const busyBand = (i) => lit(i) || move[i] || i in dx || i in swell || i in woke, busyGate = (k) => k in knock || k in open;
+
+    g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); g.globalAlpha = 1;
+    /* Everything at rest is drawn once and copied. It is drawn again only when something starts or stops. */
+    const key = [S.born, S.flown, look.name, field[0], arriving, blaming, level.bands.map((k, i) => (busyBand(i) ? i : '')).join('.'), level.gates.map((k, i) => (busyGate(i) ? i : '')).join('.')].join();
+    if (key !== baked) {
+      baked = key; drawSurface();
+      if (blaming) { sg.drawImage(canvas, 0, 0); g = og; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, over.width, over.height); g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); }
+      if (!arriving) {
+        level.rails.forEach(drawRail);
+        level.gates.forEach((q, k) => { if (!busyGate(k)) gate(q, k); });
+        level.bands.forEach((k, i) => { if (alive[i] && !busyBand(i)) band(k, i); });
+      }
+      if (blaming) g = screen2d; else sg.drawImage(canvas, 0, 0);
+    } else { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(still, 0, 0); g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); }
+
+    if (blaming) Object.keys(hot).forEach((i) => { if (alive[i] && hot[i] > 0) drawBlame(+i, hot[i], dx[i]); });
     S.fx.forEach((f) => {
       if (f.type !== 'path') return;
       const line = lineOf(f.i, f.e);
-      g.globalAlpha = 0.35 * Math.max(0, 1 - f.t / 0.9); g.lineCap = g.lineJoin = 'round'; trace(line, line.n, line.n + f.n, 0.5, look.pink); g.globalAlpha = shown;
+      g.globalAlpha = 0.35 * near1((0.9 - f.t) / 0.5); g.lineCap = g.lineJoin = 'round'; trace(line, line.n, line.n + f.n * near1(f.t / HIT), 0.38, look.pink); g.globalAlpha = 1;
     });
-    level.bands.forEach((k, i) => {
-      if (!alive[i]) return;
-      const [e, s] = move[i] || [0, 0];
-      drawBand(i, { e, s, dx: dx[i], glow: S.glow === i ? now / 1000 : 0, swell: swell[i] || 0, wait: Math.max(0, (k.l || 0) - S.flown) });
-    });
+    if (arriving) {
+      /* New pieces grow in one after the other, from the top left. They are solid at once, so nothing shows through them. */
+      const come = (at, draw) => {
+        const [x, y] = px(at), f = near1((age - 0.16 * near1((x - view.ox + y - view.oy) / ((view.cols + view.rows) * u))) / 0.22), z = soft(f) + 0.12 * Math.sin(f * Math.PI) * f;
+        if (!f) return;
+        g.save(); g.translate(x, y); g.scale(z, z); g.translate(-x, -y); draw(); g.restore();
+      };
+      level.rails.forEach((r) => come(r, () => drawRail(r)));
+      level.gates.forEach((q, k) => come(q, () => gate(q, k)));
+      level.bands.forEach((k, i) => { if (alive[i]) come(k.c[k.c.length >> 1], () => band(k, i)); });
+    } else {
+      if (blaming) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(over, 0, 0); g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0); }
+      level.gates.forEach((q, k) => { if (busyGate(k)) gate(q, k); });
+      level.bands.forEach((k, i) => { if (alive[i] && busyBand(i)) band(k, i); });
+    }
     S.fx.forEach((f) => {
       if (f.type !== 'swept') return;
-      const f1 = Math.max(0, f.t / 0.3), [a, b] = view.flip ? [f.dy, f.dx] : [f.dx, f.dy];
-      g.save(); g.globalAlpha = shown * (1 - f1); g.translate(a * f1 * u * 2.5, b * f1 * u * 2.5); drawBand(f.i, {}); g.restore();
+      const f1 = near1(f.t / 0.3), [a, b] = view.flip ? [f.dy, f.dx] : [f.dx, f.dy];
+      const c = level.bands[f.i].c, [x, y] = px(c[c.length >> 1]), z = calm ? 1 : 1 - f1 * f1;
+      g.save(); if (calm) g.globalAlpha = 1 - f1; g.translate(x + a * f1 * u * 2.5, y + b * f1 * u * 2.5); g.scale(z, z); g.translate(-x, -y); drawBand(f.i, {}); g.restore();
     });
-    g.globalAlpha = 1;
-    S.fx.forEach((f) => { if (f.type === 'fly') drawBand(f.i, { e: f.e, s: f.s }); });
+    S.fx.forEach((f) => {
+      if (f.type !== 'fly') return;
+      const line = lineOf(f.i, f.e), k = level.bands[f.i], clear = 1 - leaving(f);
+      /* A short streak where the tail has just been. */
+      if (!calm && f.s > 0.1) { g.lineCap = g.lineJoin = 'round'; g.globalAlpha = 0.3 * clear; trace(line, Math.max(0, f.s - f.v * 0.07), f.s, 0.2, k.b ? look.goldPale : look.pale[k.k]); }
+      g.globalAlpha = 1; drawBand(f.i, { e: f.e, s: f.s, gone: near1(1 - clear * 1.6), up: calm ? 0 : near1(f.t / 0.12), size: calm ? 1 : 1 + 0.14 * Math.sin(near1(f.t / 0.18) * Math.PI) });
+    });
     S.fx.forEach((f) => {
       if (f.type !== 'party' || f.t < 0) return;
-      const z = 5 + (f.k % 3) * 2, y = view.h * (-0.05 + f.t * f.v), x = view.w * f.x + Math.sin(f.t * 4 + f.k) * 18;
-      g.save(); g.translate(x, y); g.rotate(f.t * 5 + f.k); g.fillStyle = f.k === 1 ? '#ffc52e' : look.band[f.k]; g.fillRect(-z, -z * 0.55, z * 2, z * 1.1);
+      const z = 4 + (f.k % 3) * 1.5, way = f.t * f.v, y = view.h * (-0.05 + way), x = view.w * f.x + Math.sin(f.t * 3 + f.k) * 14;
+      g.save(); g.globalAlpha = near1((1.05 - way) / 0.35); g.translate(x, y); g.rotate(f.k + f.t * 1.6); g.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(f.t * 5 + f.x * 9)));
+      g.fillStyle = f.k === 1 ? '#ffc52e' : look.band[f.k]; g.beginPath(); rounded(g, square(0, z, z * 0.45)); g.fill();
       g.restore();
     });
     S.pops = S.pops.filter((p) => {
       p.t += dt; if (p.t < 0) return true;
-      const [x, y] = px([p.x, p.y]), at = [Math.max(60, Math.min(view.w - 60, x)), y - 14 - p.t * (calm ? 0 : 44)];
-      g.globalAlpha = Math.max(0, 1 - p.t / 0.8); g.fillStyle = look.ink; g.strokeStyle = look.paper; g.lineWidth = 5; g.lineJoin = 'round';
-      g.font = '800 ' + (p.big ? 26 : 19) + 'px ui-rounded,system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.strokeText(p.text, ...at); g.fillText(p.text, ...at); g.globalAlpha = 1;
+      g.font = '800 ' + (p.big ? 26 : 19) + 'px ' + letters; g.textAlign = 'center'; g.textBaseline = 'middle';
+      if (!p.at) p.at = gap(px([p.x, p.y]), g.measureText(p.text).width / 2 + 4, p.big ? 17 : 13, p.near);
+      if (!p.at[0]) return false; // the counter below says it too
+      const [x, y] = [p.at[0], p.at[1] - (calm ? 0 : 8 * soft(p.t / 0.5))];
+      g.globalAlpha = near1((0.8 - p.t) / 0.3); g.fillStyle = look.ink; g.strokeStyle = look.paper; g.lineWidth = 5; g.lineJoin = 'round';
+      g.strokeText(p.text, x, y); g.fillText(p.text, x, y); g.globalAlpha = 1;
       return p.t < 0.8;
     });
-    if (!document.hidden && !paused && (shown < 1 || S.fx.length || S.pops.length || S.glow >= 0)) requestAnimationFrame(frame); else running = false;
+    if (!document.hidden && !paused && (arriving || S.fx.length || S.pops.length || S.glow >= 0)) requestAnimationFrame(frame); else running = false;
   }
+  /* The nearest place on the board where a word, w and h to each side, covers no arrow, rail or gate. near: at most so many squares away. */
+  function gap([x0, y0], w, h, near) {
+    const { ox, oy, cell: u, cols, rows } = view, L = S.level, half = u * 0.46, spots = [];
+    const full = [...L.bands.filter((k, i) => S.alive[i]).flatMap((k) => k.c), ...L.rails, ...L.gates.filter((q) => q[2] > S.flown)].map(px);
+    for (let a = 0; a <= cols * 2; a++) for (let b = 0; b <= rows * 2; b++) {
+      const x = Math.max(w + 6, Math.min(view.w - w - 6, ox + a * u / 2)), y = oy + b * u / 2, d = Math.hypot(x - x0, y - y0);
+      if (y - h - 8 > oy - 4 && y + h < oy + rows * u + 4 && (!near || d < near * u)) spots.push([d, x, y]);
+    }
+    const spot = spots.sort((a, b) => a[0] - b[0]).find(([, x, y]) => full.every(([a, b]) => Math.abs(a - x) > half + w || b > y + half + h || b < y - half - h - 8));
+    return spot ? [spot[1], spot[2]] : [0, 0];
+  }
+  /* From 0 when the head reaches the edge of the board to 1 when all of it is gone. */
+  const leaving = (f) => { const { pts, n } = lineOf(f.i, f.e); return near1((f.s - (pts.length - 1 - n)) / (n + 4)); };
   function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
 
   /* ---------- input ---------- */
@@ -700,9 +882,16 @@
     const { c, t } = S.level.bands[i];
     return { i, tail: !!t && far(c[0]) < far(c[c.length - 1]) };
   }
+  /* Many people press twice. The second press of a double press, on an arrow, a button or a result, must not hit what is underneath by then. */
+  let press = null, twice = false;
+  addEventListener('pointerdown', (e) => {
+    twice = !!press && e.timeStamp - press.timeStamp < 400 && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < view.cell * 0.4;
+    if (!twice) press = e;
+  }, true);
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button || paused || busy) return;
-    if (S.toast) return S.toast();
+    if (S.toast) { press = e; return S.toast(); }
+    if (twice) return;
     const hit = bandAt(e.clientX, e.clientY, true);
     if (hit && hit.gate !== undefined) knock(hit.gate); else if (hit) tap(hit.i, hit.tail);
   });
@@ -728,7 +917,13 @@
   $('dailyBtn').onclick = () => { settle(); start('daily'); };
   $('restartBtn').onclick = () => { if (!S.over) start(S.mode, S.index); };
   $('hintBtn').onclick = hint;
-  $('soundBtn').onclick = () => { save.sound = !save.sound; store(); hud(); if (save.sound) note(523, 0, 0.2); else M.hold(); };
+  /* Keys do what the buttons do: H is Hint, R is Restart, Escape closes a card that can be closed. By place on the keyboard, so in any language. */
+  addEventListener('keydown', (e) => {
+    if (e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || paused || busy || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    const id = $('veil').hidden ? { KeyH: 'hintBtn', KeyR: 'restartBtn' }[e.code] : e.code === 'Escape' ? ['secondary', 'primary'].find((b) => $(b).onclick === close) : '';
+    if (id && !$(id).hidden) $(id).click();
+  });
+  $('soundBtn').onclick = () => { save.sound = !save.sound; store(); hud(); if (save.sound) { note(523, 0, 0.2); if (M.hasMusic) M.music(); } else M.hold(); };
 
   if (location.hash === '#debug') window.BandDebug = { get state() { return S; }, get view() { return view; }, get look() { return look; }, px, go: (i) => start('level', i), marathon };
   start('level', save.reached);
@@ -740,6 +935,10 @@
     });
     try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* a page around the game may forbid it */ }
   }
-  $('loading').remove();
+  addEventListener('resize', placeBrand);
+  /* The cover goes when the game's own font is there, so nothing jumps. A slow or missing font never stops the game. */
+  const lift = () => { const l = $('loading'); if (!l || l.className.includes('gone')) return; l.classList.add('gone'); setTimeout(() => l.remove(), calm ? 0 : 160); };
+  if (document.fonts) document.fonts.load('700 17px "Baloo 2"').then(refit, () => {}).then(lift);
+  setTimeout(lift, document.fonts ? 1500 : 0);
   P.init({ pause, resume, mute });
 })();

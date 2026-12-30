@@ -7,12 +7,16 @@
   const WORDS = {
     /* buttons and bars */
     'Daily': ['आज की', 'Diario', 'Diário', '今日', '每日'],
+    'Music': ['संगीत', 'Música', 'Música', '音楽', '音樂'],
+    'On': ['चालू', 'Activada', 'Ligada', 'オン', '開'],
+    'Off': ['बंद', 'Desactivada', 'Desligada', 'オフ', '關'],
     'Restart': ['फिर से', 'Reiniciar', 'Reiniciar', 'やり直す', '重來'],
     'Hint': ['संकेत', 'Pista', 'Dica', 'ヒント', '提示'],
     'Sound': ['आवाज़', 'Sonido', 'Som', 'サウンド', '聲音'],
     'Puzzle board. Tap an arrow to send it off.': ['पहेली का बोर्ड। तीर को भेजने के लिए उस पर टैप करें।', 'Tablero. Toca una flecha para lanzarla.', 'Tabuleiro. Toque em uma seta para lançá-la.', 'パズルのボード。矢印をタップすると飛び出します。', '謎題盤面。點一下箭頭就能送走它。'],
     'Result to copy': ['कॉपी करने के लिए नतीजा', 'Resultado para copiar', 'Resultado para copiar', 'コピーする結果', '可複製的成績'],
     '{n} try left|{n} tries left': ['{n} मौके बाकी', 'Queda {n} intento|Quedan {n} intentos', 'Resta {n} tentativa|Restam {n} tentativas', '残りチャンス{n}回', '剩下 {n} 次機會'],
+    '{n} arrow left|{n} arrows left': ['{n} तीर बाकी', 'Queda {n} flecha|Quedan {n} flechas', 'Resta {n} seta|Restam {n} setas', '残り{n}本', '還剩 {n} 個箭頭'],
     'Level {n}': ['लेवल {n}', 'Nivel {n}', 'Nível {n}', 'レベル{n}', '第 {n} 關'],
     'Daily parade': ['आज की परेड', 'Desfile diario', 'Desfile do dia', '今日のパレード', '每日遊行'],
     'Marathon': ['मैराथन', 'Maratón', 'Maratona', 'マラソン', '馬拉松'],
